@@ -1,0 +1,212 @@
+{
+  "format": "mcp-contract-tester/cassette",
+  "version": 1,
+  "recorded_at": "2026-12-10T18:04:42+00:00",
+  "server": {
+    "command": [
+      "python3",
+      "examples/demo_server.py"
+    ],
+    "info": {
+      "name": "demo-server",
+      "version": "1.0.0"
+    },
+    "protocol_version": "2025-06-18",
+    "capabilities": {
+      "tools": {}
+    }
+  },
+  "tools": [
+    {
+      "name": "add",
+      "description": "Add two numbers and return the sum.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "a": {
+            "type": "number",
+            "description": "First addend."
+          },
+          "b": {
+            "type": "number",
+            "description": "Second addend."
+          }
+        },
+        "required": [
+          "a",
+          "b"
+        ]
+      }
+    },
+    {
+      "name": "greet",
+      "description": "Greet a person by name.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "Who to greet."
+          },
+          "greeting": {
+            "type": "string",
+            "default": "Hello"
+          }
+        },
+        "required": [
+          "name"
+        ]
+      }
+    }
+  ],
+  "exchanges": [
+    {
+      "method": "notifications/initialized",
+      "request": {
+        "jsonrpc": "2.0",
+        "method": "notifications/initialized"
+      },
+      "response": null
+    },
+    {
+      "method": "initialize",
+      "request": {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "initialize",
+        "params": {
+          "protocolVersion": "2025-06-18",
+          "capabilities": {},
+          "clientInfo": {
+            "name": "demo-client",
+            "version": "0.0.1"
+          }
+        }
+      },
+      "response": {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "result": {
+          "protocolVersion": "2025-06-18",
+          "capabilities": {
+            "tools": {}
+          },
+          "serverInfo": {
+            "name": "demo-server",
+            "version": "1.0.0"
+          }
+        }
+      }
+    },
+    {
+      "method": "tools/list",
+      "request": {
+        "jsonrpc": "2.0",
+        "id": 2,
+        "method": "tools/list"
+      },
+      "response": {
+        "jsonrpc": "2.0",
+        "id": 2,
+        "result": {
+          "tools": [
+            {
+              "name": "add",
+              "description": "Add two numbers and return the sum.",
+              "inputSchema": {
+                "type": "object",
+                "properties": {
+                  "a": {
+                    "type": "number",
+                    "description": "First addend."
+                  },
+                  "b": {
+                    "type": "number",
+                    "description": "Second addend."
+                  }
+                },
+                "required": [
+                  "a",
+                  "b"
+                ]
+              }
+            },
+            {
+              "name": "greet",
+              "description": "Greet a person by name.",
+              "inputSchema": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "description": "Who to greet."
+                  },
+                  "greeting": {
+                    "type": "string",
+                    "default": "Hello"
+                  }
+                },
+                "required": [
+                  "name"
+                ]
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "method": "tools/call",
+      "request": {
+        "jsonrpc": "2.0",
+        "id": 3,
+        "method": "tools/call",
+        "params": {
+          "name": "add",
+          "arguments": {
+            "a": 2,
+            "b": 3
+          }
+        }
+      },
+      "response": {
+        "jsonrpc": "2.0",
+        "id": 3,
+        "result": {
+          "content": [
+            {
+              "type": "text",
+              "text": "5"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "method": "tools/call",
+      "request": {
+        "jsonrpc": "2.0",
+        "id": 4,
+        "method": "tools/call",
+        "params": {
+          "name": "greet",
+          "arguments": {
+            "name": "Ada"
+          }
+        }
+      },
+      "response": {
+        "jsonrpc": "2.0",
+        "id": 4,
+        "result": {
+          "content": [
+            {
+              "type": "text",
+              "text": "Hello, Ada!"
+            }
+          ]
+        }
+      }
+    }
+  ]
+}
