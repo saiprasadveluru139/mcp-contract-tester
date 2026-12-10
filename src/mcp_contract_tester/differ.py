@@ -134,14 +134,15 @@ def shape_of(value: Any) -> Any:
     if isinstance(value, dict):
         return {"object": {k: shape_of(v) for k, v in sorted(value.items())}}
     if isinstance(value, list):
-        if not value:
-            return {"array": "empty"}
         shapes: list[Any] = []
         for item in value:
             sig = shape_of(item)
             if sig not in shapes:
                 shapes.append(sig)
-        return {"array": shapes}
+        # Length is part of the shape: replaying the same call with the same
+        # arguments should return the same number of items (e.g. content
+        # blocks), so a count change is contract drift, not data noise.
+        return {"array": shapes, "length": len(value)}
     return _type_name(value)
 
 
