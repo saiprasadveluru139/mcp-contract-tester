@@ -20,6 +20,7 @@ from __future__ import annotations
 import copy
 import json
 import sys
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any, TextIO
 
 from .cassette import Cassette, CassetteFileError, RecordedExchange
@@ -162,10 +163,77 @@ def serve_mock_server_over_standard_input_output(
             output_stream.flush()
 
 
+# -- HTTP serving -------------------------------------------------------------
+
+MOCK_SERVER_SESSION_IDENTIFIER = "mcp-contract-tester-mock-session"
+
+
+class MockServerHttpRequestHandler(BaseHTTPRequestHandler):
+    """Serves one mock's recorded answers over streamable HTTP.
+
+    ``mock_responses`` is set on the class before the server starts (the
+    same pattern the bundled demo HTTP server uses). Responses are plain
+    JSON documents; notifications are accepted with an empty 202 reply.
+    """
+
+    protocol_version = "HTTP/1.1"
+    mock_responses: MockServerResponses | None = None
+
+    def log_message(self, *arguments: Any) -> None:  # keep the output readable
+        pass
+
+    def do_POST(self) -> None:
+        request_body = self.rfile.read(int(self.headers.get("Content-Length", 0)))
+        try:
+            request_message = json.loads(request_body)
+        except json.JSONDecodeError:
+            self.send_error(400, "request body is not JSON")
+            return
+        if not isinstance(request_message, dict):
+            self.send_error(400, "request body is not a JSON object")
+            return
+        if self.mock_responses is None:
+            self.send_error(500, "mock server is not configured")
+            return
+        response_message = self.mock_responses.build_response_message(request_message)
+        if response_message is None:  # notification: accepted, no body
+            self.send_response(202)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
+        response_body = json.dumps(response_message).encode("utf-8")
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        if request_message.get("method") == "initialize":
+            self.send_header("Mcp-Session-Id", MOCK_SERVER_SESSION_IDENTIFIER)
+        self.send_header("Content-Length", str(len(response_body)))
+        self.end_headers()
+        self.wfile.write(response_body)
+
+
+def serve_mock_server_over_http(
+    mock_responses: MockServerResponses, port_number: int
+) -> None:
+    """Serve the mock over streamable HTTP until interrupted."""
+    MockServerHttpRequestHandler.mock_responses = mock_responses
+    http_server = ThreadingHTTPServer(
+        ("127.0.0.1", port_number), MockServerHttpRequestHandler
+    )
+    print(
+        f"mock server: listening on http://127.0.0.1:{port_number}/mcp "
+        "(streamable HTTP; the path itself is not enforced)",
+        file=sys.stderr,
+    )
+    try:
+        http_server.serve_forever()
+    finally:
+        http_server.server_close()
+
+
 # -- the command ---------------------------------------------------------------
 
 
-def run_mock_command(cassette_path: str) -> int:
+def run_mock_command(cassette_path: str, port_number: int | None = None) -> int:
     try:
         cassette = Cassette.load_from_file(cassette_path)
     except CassetteFileError as cassette_error:
@@ -173,6 +241,18 @@ def run_mock_command(cassette_path: str) -> int:
         return 2
     mock_responses = MockServerResponses(cassette)
     recorded_call_count = len(cassette.recorded_tool_calls())
+    if port_number is not None:
+        print(
+            f"mock server: serving {len(cassette.tools)} tool(s) and "
+            f"{recorded_call_count} recorded call(s) from {cassette_path} "
+            "over HTTP",
+            file=sys.stderr,
+        )
+        try:
+            serve_mock_server_over_http(mock_responses, port_number)
+        except KeyboardInterrupt:
+            pass
+        return 0
     print(
         f"mock server: serving {len(cassette.tools)} tool(s) and "
         f"{recorded_call_count} recorded call(s) from {cassette_path} over stdio",

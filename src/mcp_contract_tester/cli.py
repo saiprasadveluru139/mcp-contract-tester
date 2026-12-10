@@ -73,6 +73,15 @@ def build_argument_parser() -> argparse.ArgumentParser:
         ),
     )
     mock_subcommand_parser.add_argument("cassette", help="Path to a cassette JSON file.")
+    mock_subcommand_parser.add_argument(
+        "--port",
+        type=int,
+        default=None,
+        help=(
+            "Serve the mock over streamable HTTP on this port "
+            "(127.0.0.1) instead of over stdio."
+        ),
+    )
     return argument_parser
 
 
@@ -105,7 +114,9 @@ def main(argument_list: list[str] | None = None) -> int:
     if parsed_arguments.command == "mock":
         from .mock_server import run_mock_command
 
-        return run_mock_command(parsed_arguments.cassette)
+        return run_mock_command(
+            parsed_arguments.cassette, port_number=parsed_arguments.port
+        )
 
     argument_parser.error(f"unknown command: {parsed_arguments.command}")
     return 2
