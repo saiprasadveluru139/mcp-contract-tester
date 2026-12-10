@@ -47,6 +47,15 @@ def build_argument_parser() -> argparse.ArgumentParser:
     )
     replay_subcommand_parser.add_argument("cassette", help="Path to a cassette JSON file.")
     replay_subcommand_parser.add_argument(
+        "--server-url",
+        default=None,
+        help=(
+            "Replay against an HTTP server at this URL instead of launching "
+            "a stdio server command (streamable HTTP, with fallback to the "
+            "legacy HTTP + server-sent-events transport)."
+        ),
+    )
+    replay_subcommand_parser.add_argument(
         "server",
         nargs=argparse.REMAINDER,
         help=(
@@ -73,7 +82,15 @@ def main(argument_list: list[str] | None = None) -> int:
         from .replay import run_replay_command
 
         server_command = server_command_without_separator(parsed_arguments.server)
-        return run_replay_command(parsed_arguments.cassette, server_command or None)
+        if parsed_arguments.server_url and server_command:
+            argument_parser.error(
+                "replay: pass either --server-url or a server command after --, not both"
+            )
+        return run_replay_command(
+            parsed_arguments.cassette,
+            server_command or None,
+            server_url=parsed_arguments.server_url,
+        )
 
     argument_parser.error(f"unknown command: {parsed_arguments.command}")
     return 2

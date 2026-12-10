@@ -6,6 +6,7 @@ Exit codes: 0 = no drift, 1 = drift detected, 2 = replay could not run.
 from __future__ import annotations
 
 import sys
+from typing import Any
 
 from .cassette import Cassette, CassetteFileError
 from .client import (
@@ -18,10 +19,13 @@ from .differ import (
     find_recorded_call_response_changes,
     find_tool_contract_changes,
 )
+from .http_client import HttpServerClient
 
 
 def run_replay_command(
-    cassette_path: str, server_command_override: list[str] | None
+    cassette_path: str,
+    server_command_override: list[str] | None,
+    server_url: str | None = None,
 ) -> int:
     try:
         cassette = Cassette.load_from_file(cassette_path)
@@ -32,13 +36,21 @@ def run_replay_command(
     server_command = server_command_override or cassette.server_command
     recorded_calls = cassette.recorded_tool_calls()
     print(f"cassette: {cassette_path} (recorded {cassette.recorded_at or 'unknown'})")
-    print(f"server:   {' '.join(server_command)}")
+    if server_url:
+        print(f"server:   {server_url} (HTTP)")
+    else:
+        print(f"server:   {' '.join(server_command)}")
     print(f"contract: {len(cassette.tools)} tool(s), {len(recorded_calls)} recorded call(s)")
     print()
 
+    if server_url:
+        server_client_context_manager: Any = HttpServerClient(server_url)
+    else:
+        server_client_context_manager = StandardInputOutputServerClient(server_command)
+
     changes: list[ContractChange] = []
     try:
-        with StandardInputOutputServerClient(server_command) as server_client:
+        with server_client_context_manager as server_client:
             server_client.initialize_server_connection(
                 cassette.protocol_version or DEFAULT_PROTOCOL_VERSION
             )
