@@ -25,10 +25,20 @@ returns. Nothing told you what broke — your users' agents found out at runtime
 > transport); the mock serves over stdio and streamable HTTP; sensitive
 > tool-call argument values are redacted before a cassette is saved, and a
 > `redact` command cleans up cassettes recorded earlier. Roadmap: a
-> pytest plugin is planned, and the next publishing step is a PyPI release
-> so `pip install mcp-contract-tester` works without the git URL below.
+> pytest plugin is planned. Publication to PyPI is prepared — releases
+> will be published from this repository's release workflow using PyPI
+> trusted publishing — so once the first PyPI release is published,
+> `pip install mcp-contract-tester` will work without the git URL below.
 
 ## Install
+
+Once the first PyPI release is published, installation will be:
+
+```bash
+pip install mcp-contract-tester
+```
+
+Until then, install from GitHub:
 
 ```bash
 pip install git+https://github.com/saiprasadveluru139/mcp-contract-tester.git
