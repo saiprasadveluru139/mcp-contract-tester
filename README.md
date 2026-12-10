@@ -16,11 +16,15 @@ returns. Nothing told you what broke — your users' agents found out at runtime
 3. **Fail** (exit code 1) when anything drifted: a tool was added or removed,
    a description changed, an input schema changed, or a response changed
    shape or outcome.
+4. **Mock** the server from the cassette: serve the recording as a stand-in
+   server, so clients and CI can run against it with no live server, no
+   keys, and no cost.
 
-> Status: v0.3, brand new. Recording works over stdio; replay works over
+> Status: v0.4, brand new. Recording works over stdio; replay works over
 > stdio and HTTP (streamable HTTP, plus the legacy HTTP + server-sent-events
-> transport). A mock-server mode and a pytest plugin are on the roadmap —
-> not in this release.
+> transport); the mock serves over stdio and streamable HTTP. Roadmap: a
+> pytest plugin is planned, and the next publishing step is a PyPI release
+> so `pip install mcp-contract-tester` works without the git URL below.
 
 ## Install
 
@@ -71,6 +75,20 @@ cat examples/session.jsonl | mcp-contract-tester record \
     --out examples/demo.cassette.json -- python3 examples/demo_server.py
 ```
 
+The cassette also works as a stand-in server. Serve the mock over HTTP and
+replay against it — this passes with no live server involved at all:
+
+```bash
+mcp-contract-tester mock --port 8000 examples/demo.cassette.json &
+mcp-contract-tester replay --server-url http://127.0.0.1:8000/mcp examples/demo.cassette.json
+```
+
+Or serve the mock over stdio and point any MCP client at it:
+
+```bash
+mcp-contract-tester mock examples/demo.cassette.json
+```
+
 In real use you point your actual MCP client at the proxy instead: configure
 the client to launch `mcp-contract-tester record --out session.cassette.json -- <your server command>`
 and use the server normally. Every exchange is forwarded untouched and
@@ -119,6 +137,28 @@ Exit codes:
 | 0    | No drift — the contract still matches.         |
 | 1    | Drift detected (see report).                   |
 | 2    | Replay could not run (bad cassette, server down, timeout). |
+
+### `mock`
+
+```
+mcp-contract-tester mock <cassette.json>
+mcp-contract-tester mock --port <port> <cassette.json>
+```
+
+Serves a stand-in MCP server that answers from the cassette: `initialize`
+and `tools/list` return what was recorded, and `tools/call` returns the
+recorded response for a call with the same tool name and the same
+arguments. Nothing is computed and nothing is invented — a call with no
+recorded match gets a JSON-RPC error saying no recorded response exists
+for it, so a test that wanders off the recording fails loudly instead of
+passing against a made-up answer.
+
+By default the mock speaks stdio, so any client that launches a server
+command can launch the mock instead. With `--port` it serves the same
+answers over streamable HTTP on 127.0.0.1 (plain JSON responses; the
+legacy HTTP + server-sent-events transport is not served). The mock
+runs until its input closes (stdio) or you stop it with Ctrl-C (HTTP);
+a bad cassette exits immediately with code 2.
 
 ## What counts as drift
 
@@ -187,16 +227,31 @@ jobs:
 
 A non-zero exit code fails the job and prints exactly what drifted.
 
-## Limitations in v0.3
+## Limitations in v0.4
 
 - Recording is stdio only; replaying against HTTP servers is supported,
   recording a session from an HTTP server is not yet.
 - Replay is deterministic by design: it re-sends recorded arguments and
   compares shapes. Tools with side effects will perform those effects again
   on replay — record against a test instance, not production.
+- The mock answers only what was recorded, and argument matching is
+  exact: the same tool called with different arguments has no recorded
+  response. The mock's HTTP mode serves streamable HTTP only.
 - No redaction of recorded arguments yet; review cassettes before committing.
 
 ## Changelog
+
+The full changelog is in [CHANGELOG.md](CHANGELOG.md).
+
+### v0.4.0
+
+- New `mock` command: serve a stand-in MCP server from a cassette. It
+  answers `initialize` and `tools/list` from the recording, and answers
+  `tools/call` with the recorded response for the same tool name and
+  arguments; a call with no recorded match returns a clear JSON-RPC
+  error instead of an invented answer.
+- The mock serves over stdio by default, or over streamable HTTP with
+  `mock --port <port>`.
 
 ### v0.3.0
 
