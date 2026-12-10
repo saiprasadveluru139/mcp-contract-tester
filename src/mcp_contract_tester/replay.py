@@ -1,0 +1,51 @@
+"""The ``replay`` command: re-run a cassette against a live server and diff.
+
+Exit codes: 0 = no drift, 1 = drift detected, 2 = replay could not run.
+"""
+
+from __future__ import annotations
+
+import sys
+
+from .cassette import Cassette, CassetteError
+from .client import DEFAULT_PROTOCOL_VERSION, McpError, StdioMcpClient
+from .differ import Change, diff_call, diff_tools
+
+
+def run_replay(cassette_path: str, server_cmd_override: list[str] | None) -> int:
+    try:
+        cassette = Cassette.load(cassette_path)
+    except CassetteError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
+
+    command = server_cmd_override or cassette.server_command
+    calls = cassette.tool_calls()
+    print(f"cassette: {cassette_path} (recorded {cassette.recorded_at or 'unknown'})")
+    print(f"server:   {' '.join(command)}")
+    print(f"contract: {len(cassette.tools)} tool(s), {len(calls)} recorded call(s)")
+    print()
+
+    changes: list[Change] = []
+    try:
+        with StdioMcpClient(command) as client:
+            client.initialize(cassette.protocol_version or DEFAULT_PROTOCOL_VERSION)
+            current_tools = client.list_tools()
+            changes.extend(diff_tools(cassette.tools, current_tools))
+            for call in calls:
+                name = call.params.get("name", "")
+                arguments = call.params.get("arguments") or {}
+                response = client.call_tool(name, arguments)
+                changes.extend(diff_call(call, response))
+    except McpError as exc:
+        print(f"error: replay failed: {exc}", file=sys.stderr)
+        return 2
+
+    if not changes:
+        print("OK: no drift — the server still matches the recorded contract.")
+        return 0
+
+    print(f"DRIFT DETECTED: {len(changes)} change(s)")
+    for change in changes:
+        print(f"  {change}")
+    return 1
