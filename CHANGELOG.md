@@ -1,0 +1,73 @@
+# Changelog
+
+All notable changes to this project are documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
+and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [0.4.0] - 2026-12-10
+
+### Added
+
+- New `mock` command: serve a stand-in MCP server from a cassette. It
+  answers `initialize` and `tools/list` from the recording, and answers
+  `tools/call` with the recorded response for the same tool name and
+  arguments. A call with no recorded match returns a clear JSON-RPC
+  error instead of an invented answer.
+- The mock serves over stdio by default, or over streamable HTTP with
+  `mock --port <port>`, so clients and CI can run against the recording
+  with no live server, no keys, and no cost.
+
+## [0.3.0] - 2026-12-10
+
+### Added
+
+- Replay over HTTP: `replay --server-url <url>` replays a cassette
+  against an already-running HTTP MCP server — no stdio process to
+  launch. Supports streamable HTTP (JSON or server-sent-events
+  responses, session identifier handling) and falls back automatically
+  to the legacy HTTP + server-sent-events transport when a server
+  refuses streamable POSTs.
+- New example: `examples/demo_http_server.py` serves the demo tools over
+  streamable HTTP (with a `--drifted` variant) so the HTTP replay loop
+  can be tried in seconds.
+
+### Changed
+
+- No changes to the cassette format or the stdio record/replay behavior.
+
+## [0.2.0] - 2026-12-10
+
+### Changed
+
+- Readability pass over the whole codebase: every class, field,
+  function, and variable name is now a full descriptive phrase a new
+  reader can understand without a glossary (for example
+  `RecordedExchange`, `find_tool_contract_changes`,
+  `StandardInputOutputServerClient`). The Python library API was
+  renamed accordingly; the cassette file format is unchanged.
+
+### Removed
+
+- The `mct` command alias installed by v0.1. Short abbreviations are
+  not self-explanatory; the command is `mcp-contract-tester`.
+
+## [0.1.0] - 2026-12-10
+
+### Added
+
+- First release: `record` and `replay` over stdio. Record a session
+  with an MCP server once through a stdio proxy; replay it in CI and
+  fail (exit code 1) when a tool is added or removed, a description
+  changes, an input schema changes, or a response changes shape or
+  outcome.
+- Demo MCP server, a deliberately drifted variant, a scripted client
+  session, and a pre-recorded sample cassette, so the whole loop can be
+  tried in minutes.
+- GitHub Actions workflow running the test suite.
+
+### Fixed
+
+- Response shapes include array length, so a response that gains or
+  loses an item (for example an added content block) registers as
+  drift.
