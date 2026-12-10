@@ -13,6 +13,7 @@ authors = [{ name = "Sai Prasad Veluru" }]
 keywords = ["mcp", "model-context-protocol", "testing", "ci", "contract-testing", "regression-testing"]
 classifiers = [
     "Development Status :: 3 - Alpha",
+    "Environment :: Console",
     "Intended Audience :: Developers",
     "License :: OSI Approved :: MIT License",
     "Programming Language :: Python :: 3",
@@ -31,6 +32,7 @@ dev = ["pytest>=8"]
 [project.urls]
 Homepage = "https://github.com/saiprasadveluru139/mcp-contract-tester"
 Repository = "https://github.com/saiprasadveluru139/mcp-contract-tester"
+Changelog = "https://github.com/saiprasadveluru139/mcp-contract-tester/blob/main/CHANGELOG.md"
 
 [tool.setuptools.packages.find]
 where = ["src"]
