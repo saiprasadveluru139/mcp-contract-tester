@@ -5,6 +5,28 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.6.0] - 2026-12-10
+
+### Added
+
+- Pytest plugin, registered automatically on install through the
+  `pytest11` entry point. The `mcp_cassette_replay` fixture replays a
+  cassette against the recorded (or an overridden) server command — or
+  over HTTP with `server_url` — and fails the test with the full list
+  of contract changes when the server has drifted; an unreadable
+  cassette or an unreachable server fails the test with the underlying
+  error instead of a stack trace.
+- `replay_cassette()` and the `CassetteReplayReport` it returns, for
+  tests that want to inspect the changes themselves
+  (`report.has_drift`, `report.contract_changes`,
+  `report.assert_no_drift()`).
+
+### Changed
+
+- The `replay` command's comparison core was extracted into a shared
+  function used by both the CLI and the plugin, so the two can never
+  disagree about what counts as drift.
+
 ## [0.5.0] - 2026-12-10
 
 ### Added

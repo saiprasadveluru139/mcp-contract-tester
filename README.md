@@ -267,7 +267,37 @@ jobs:
 
 A non-zero exit code fails the job and prints exactly what drifted.
 
-## Limitations in v0.5
+## Use it in pytest
+
+If your server already has a pytest suite, the contract check can live
+there instead. Installing the package registers a pytest plugin
+automatically — no imports or configuration needed:
+
+```python
+def test_server_still_matches_its_contract(mcp_cassette_replay):
+    mcp_cassette_replay("tests/cassettes/demo.cassette.json")
+```
+
+The `mcp_cassette_replay` fixture replays the cassette against the
+server command recorded in it and fails the test with the full list of
+changes when the server has drifted. Pass `server_command=[...]` to
+start the server differently in the test environment, or
+`server_url="http://localhost:8000/mcp"` to replay over HTTP instead of
+stdio.
+
+For assertions beyond pass/fail, call `replay_cassette` directly and
+inspect the returned report:
+
+```python
+from mcp_contract_tester.pytest_plugin import replay_cassette
+
+def test_contract_report():
+    report = replay_cassette("tests/cassettes/demo.cassette.json")
+    assert not report.has_drift
+    # report.contract_changes holds one ContractChange per difference.
+```
+
+## Limitations in v0.6
 
 - Recording is stdio only; replaying against HTTP servers is supported,
   recording a session from an HTTP server is not yet.
@@ -283,6 +313,13 @@ A non-zero exit code fails the job and prints exactly what drifted.
 ## Changelog
 
 The full changelog is in [CHANGELOG.md](CHANGELOG.md).
+
+### v0.6.0
+
+- Pytest plugin: installing the package registers an `mcp_cassette_replay`
+  fixture, so a cassette replay becomes a normal pytest test that fails
+  with the full drift list. `replay_cassette()` returns a report object
+  for tests that want to inspect the changes themselves.
 
 ### v0.5.0
 
