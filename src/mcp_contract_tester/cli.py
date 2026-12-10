@@ -4,6 +4,7 @@ Commands:
   record  Proxy a live session with an MCP server (stdio) and save it as a cassette.
   replay  Replay a cassette against a server and compare the contract for drift.
   mock    Serve a stand-in MCP server that answers from a cassette.
+  redact  Write a copy of a cassette with sensitive argument values replaced.
 """
 
 from __future__ import annotations
@@ -35,6 +36,18 @@ def build_argument_parser() -> argparse.ArgumentParser:
     )
     record_subcommand_parser.add_argument(
         "--out", required=True, help="Path of the cassette JSON file to write."
+    )
+    record_subcommand_parser.add_argument(
+        "--redact",
+        action="append",
+        default=[],
+        metavar="ARGUMENT_NAME",
+        help=(
+            "Also redact this argument name when saving the cassette. "
+            "Repeatable. A built-in list of common sensitive names "
+            "(password, api_key, access_token, secret, and similar) is "
+            "always redacted in recorded tool-call arguments."
+        ),
     )
     record_subcommand_parser.add_argument(
         "server",
@@ -82,6 +95,30 @@ def build_argument_parser() -> argparse.ArgumentParser:
             "(127.0.0.1) instead of over stdio."
         ),
     )
+
+    redact_subcommand_parser = subcommand_parsers.add_parser(
+        "redact",
+        help=(
+            "Write a copy of a cassette with sensitive tool-call argument "
+            "values replaced by [REDACTED], so the cassette is safe to commit."
+        ),
+    )
+    redact_subcommand_parser.add_argument("cassette", help="Path to a cassette JSON file.")
+    redact_subcommand_parser.add_argument(
+        "--out",
+        required=True,
+        help="Path of the redacted cassette JSON file to write.",
+    )
+    redact_subcommand_parser.add_argument(
+        "--redact",
+        action="append",
+        default=[],
+        metavar="ARGUMENT_NAME",
+        help=(
+            "Also redact this argument name. Repeatable. A built-in list "
+            "of common sensitive names is always applied."
+        ),
+    )
     return argument_parser
 
 
@@ -95,7 +132,11 @@ def main(argument_list: list[str] | None = None) -> int:
         server_command = server_command_without_separator(parsed_arguments.server)
         if not server_command:
             argument_parser.error("record: a server command is required after --")
-        return run_record_command(server_command, parsed_arguments.out)
+        return run_record_command(
+            server_command,
+            parsed_arguments.out,
+            additional_sensitive_argument_names=parsed_arguments.redact,
+        )
 
     if parsed_arguments.command == "replay":
         from .replay import run_replay_command
@@ -109,6 +150,15 @@ def main(argument_list: list[str] | None = None) -> int:
             parsed_arguments.cassette,
             server_command or None,
             server_url=parsed_arguments.server_url,
+        )
+
+    if parsed_arguments.command == "redact":
+        from .redaction import run_redact_command
+
+        return run_redact_command(
+            parsed_arguments.cassette,
+            parsed_arguments.out,
+            additional_sensitive_argument_names=parsed_arguments.redact,
         )
 
     if parsed_arguments.command == "mock":

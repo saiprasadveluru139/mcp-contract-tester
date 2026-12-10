@@ -21,7 +21,11 @@ from typing import Any
 from .cassette import Cassette, RecordedExchange
 
 
-def run_record_command(server_command: list[str], output_cassette_path: str) -> int:
+def run_record_command(
+    server_command: list[str],
+    output_cassette_path: str,
+    additional_sensitive_argument_names: list[str] | None = None,
+) -> int:
     try:
         server_process = subprocess.Popen(
             server_command,
@@ -133,10 +137,21 @@ def run_record_command(server_command: list[str], output_cassette_path: str) -> 
         elif recorded_exchange.method == "tools/list":
             cassette.tools = exchange_result.get("tools") or []
 
+    from .redaction import redact_tool_call_arguments_in_cassette
+
+    number_of_values_redacted = redact_tool_call_arguments_in_cassette(
+        cassette, additional_sensitive_argument_names
+    )
     cassette.save_to_file(output_cassette_path)
     print(
         f"recorded {len(recorded_exchanges)} exchange(s), "
         f"{len(cassette.tools)} tool(s) -> {output_cassette_path}",
         file=sys.stderr,
     )
+    if number_of_values_redacted:
+        print(
+            f"redacted {number_of_values_redacted} sensitive argument value(s) "
+            "before saving (see the redact command for the rules)",
+            file=sys.stderr,
+        )
     return 0

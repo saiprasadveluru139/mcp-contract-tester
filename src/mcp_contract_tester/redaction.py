@@ -17,7 +17,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from .cassette import Cassette
+from .cassette import Cassette, CassetteFileError
 
 REDACTED_VALUE_PLACEHOLDER = "[REDACTED]"
 
@@ -122,3 +122,28 @@ def redact_tool_call_arguments_in_cassette(
             request_parameters["arguments"] = redacted_arguments
             total_number_of_values_redacted += redaction_count
     return total_number_of_values_redacted
+
+
+def run_redact_command(
+    input_cassette_path: str,
+    output_cassette_path: str,
+    additional_sensitive_argument_names: list[str] | None = None,
+) -> int:
+    """The ``redact`` command: write a redacted copy of an existing cassette."""
+    import sys
+
+    try:
+        cassette = Cassette.load_from_file(input_cassette_path)
+    except CassetteFileError as load_error:
+        print(f"error: {load_error}", file=sys.stderr)
+        return 2
+    number_of_values_redacted = redact_tool_call_arguments_in_cassette(
+        cassette, additional_sensitive_argument_names
+    )
+    cassette.save_to_file(output_cassette_path)
+    print(
+        f"redacted {number_of_values_redacted} sensitive argument value(s) "
+        f"-> {output_cassette_path}",
+        file=sys.stderr,
+    )
+    return 0
