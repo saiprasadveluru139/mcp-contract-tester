@@ -1,6 +1,6 @@
-"""A minimal synchronous MCP client speaking JSON-RPC over stdio.
+"""A minimal synchronous MCP client speaking JSON-RPC over standard input/output.
 
-Just enough of the protocol for replay: spawn a server, initialize,
+Just enough of the protocol for replay: start a server, initialize,
 list tools, and call tools. No third-party dependencies.
 """
 
@@ -17,134 +17,156 @@ from . import __version__
 DEFAULT_PROTOCOL_VERSION = "2025-06-18"
 
 
-class McpError(RuntimeError):
+class ServerCommunicationError(RuntimeError):
     """Raised when the server cannot be reached or a request times out."""
 
 
-class StdioMcpClient:
-    def __init__(self, command: list[str], timeout: float = 30.0):
-        self.command = command
-        self.timeout = timeout
-        self._proc: subprocess.Popen[str] | None = None
-        self._queues: dict[Any, queue.Queue] = {}
-        self._lock = threading.Lock()
-        self._next_id = 0
-        self.stderr_text = ""
+class StandardInputOutputServerClient:
+    """Talks to one MCP server process over its standard input and output."""
 
-    def __enter__(self) -> "StdioMcpClient":
-        self.start()
+    def __init__(self, server_command: list[str], response_timeout_seconds: float = 30.0):
+        self.server_command = server_command
+        self.response_timeout_seconds = response_timeout_seconds
+        self.server_process: subprocess.Popen[str] | None = None
+        self.response_queues_by_request_identifier: dict[Any, queue.Queue] = {}
+        self.request_lock = threading.Lock()
+        self.next_request_identifier = 0
+        self.server_standard_error_text = ""
+
+    def __enter__(self) -> "StandardInputOutputServerClient":
+        self.start_server()
         return self
 
-    def __exit__(self, *exc: Any) -> None:
-        self.close()
+    def __exit__(self, *exception_details: Any) -> None:
+        self.close_server()
 
     # -- lifecycle ---------------------------------------------------------
 
-    def start(self) -> None:
+    def start_server(self) -> None:
         try:
-            self._proc = subprocess.Popen(
-                self.command,
+            self.server_process = subprocess.Popen(
+                self.server_command,
                 stdin=subprocess.PIPE,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,
                 text=True,
                 bufsize=1,
             )
-        except OSError as exc:
-            raise McpError(f"cannot start server {self.command!r}: {exc}") from exc
-        threading.Thread(target=self._read_loop, daemon=True).start()
-        threading.Thread(target=self._drain_stderr, daemon=True).start()
+        except OSError as start_error:
+            raise ServerCommunicationError(
+                f"cannot start server {self.server_command!r}: {start_error}"
+            ) from start_error
+        threading.Thread(target=self.read_server_messages, daemon=True).start()
+        threading.Thread(target=self.drain_server_standard_error, daemon=True).start()
 
-    def close(self) -> None:
-        if self._proc is None:
+    def close_server(self) -> None:
+        if self.server_process is None:
             return
         try:
-            if self._proc.stdin:
-                self._proc.stdin.close()
+            if self.server_process.stdin:
+                self.server_process.stdin.close()
         except OSError:
             pass
         try:
-            self._proc.wait(timeout=5)
+            self.server_process.wait(timeout=5)
         except subprocess.TimeoutExpired:
-            self._proc.kill()
-        self._proc = None
+            self.server_process.kill()
+        self.server_process = None
 
     # -- plumbing ----------------------------------------------------------
 
-    def _read_loop(self) -> None:
-        assert self._proc is not None and self._proc.stdout is not None
-        for line in self._proc.stdout:
-            line = line.strip()
+    def read_server_messages(self) -> None:
+        assert self.server_process is not None and self.server_process.stdout is not None
+        for raw_line in self.server_process.stdout:
+            line = raw_line.strip()
             if not line:
                 continue
             try:
-                msg = json.loads(line)
+                message = json.loads(line)
             except json.JSONDecodeError:
                 continue
-            if not isinstance(msg, dict):
+            if not isinstance(message, dict):
                 continue
-            if "id" in msg and ("result" in msg or "error" in msg):
-                with self._lock:
-                    q = self._queues.get(msg["id"])
-                if q is not None:
-                    q.put(msg)
-            elif "id" in msg and "method" in msg:
-                # Server -> client request (e.g. roots/list). v0.1 does not
-                # implement client features; answer with a JSON-RPC error.
-                self._write(
+            if "id" in message and ("result" in message or "error" in message):
+                with self.request_lock:
+                    response_queue = self.response_queues_by_request_identifier.get(
+                        message["id"]
+                    )
+                if response_queue is not None:
+                    response_queue.put(message)
+            elif "id" in message and "method" in message:
+                # Server -> client request (e.g. roots/list). This client does
+                # not implement client features; answer with a JSON-RPC error.
+                self.write_message(
                     {
                         "jsonrpc": "2.0",
-                        "id": msg["id"],
-                        "error": {"code": -32601, "message": "method not supported by client"},
+                        "id": message["id"],
+                        "error": {
+                            "code": -32601,
+                            "message": "method not supported by client",
+                        },
                     }
                 )
 
-    def _drain_stderr(self) -> None:
-        assert self._proc is not None and self._proc.stderr is not None
-        chunks = []
-        for line in self._proc.stderr:
-            chunks.append(line)
-        self.stderr_text = "".join(chunks)
+    def drain_server_standard_error(self) -> None:
+        assert self.server_process is not None and self.server_process.stderr is not None
+        error_line_chunks = []
+        for error_line in self.server_process.stderr:
+            error_line_chunks.append(error_line)
+        self.server_standard_error_text = "".join(error_line_chunks)
 
-    def _write(self, msg: dict[str, Any]) -> None:
-        assert self._proc is not None and self._proc.stdin is not None
-        self._proc.stdin.write(json.dumps(msg) + "\n")
-        self._proc.stdin.flush()
+    def write_message(self, message: dict[str, Any]) -> None:
+        assert self.server_process is not None and self.server_process.stdin is not None
+        self.server_process.stdin.write(json.dumps(message) + "\n")
+        self.server_process.stdin.flush()
 
     # -- protocol ----------------------------------------------------------
 
-    def request(self, method: str, params: dict[str, Any] | None = None) -> dict[str, Any]:
+    def send_request_and_wait_for_response(
+        self, method: str, parameters: dict[str, Any] | None = None
+    ) -> dict[str, Any]:
         """Send a request and return the full JSON-RPC response message."""
-        with self._lock:
-            self._next_id += 1
-            request_id = self._next_id
-            q: queue.Queue = queue.Queue()
-            self._queues[request_id] = q
-        msg: dict[str, Any] = {"jsonrpc": "2.0", "id": request_id, "method": method}
-        if params is not None:
-            msg["params"] = params
+        with self.request_lock:
+            self.next_request_identifier += 1
+            request_identifier = self.next_request_identifier
+            response_queue: queue.Queue = queue.Queue()
+            self.response_queues_by_request_identifier[request_identifier] = response_queue
+        request_message: dict[str, Any] = {
+            "jsonrpc": "2.0",
+            "id": request_identifier,
+            "method": method,
+        }
+        if parameters is not None:
+            request_message["params"] = parameters
         try:
-            self._write(msg)
-        except (OSError, AssertionError) as exc:
-            raise McpError(f"failed to send {method}: {exc}") from exc
+            self.write_message(request_message)
+        except (OSError, AssertionError) as write_error:
+            raise ServerCommunicationError(
+                f"failed to send {method}: {write_error}"
+            ) from write_error
         try:
-            return q.get(timeout=self.timeout)
+            return response_queue.get(timeout=self.response_timeout_seconds)
         except queue.Empty:
-            raise McpError(
-                f"timed out after {self.timeout:.0f}s waiting for {method} response"
+            raise ServerCommunicationError(
+                f"timed out after {self.response_timeout_seconds:.0f}s "
+                f"waiting for {method} response"
             ) from None
         finally:
-            with self._lock:
-                self._queues.pop(request_id, None)
+            with self.request_lock:
+                self.response_queues_by_request_identifier.pop(request_identifier, None)
 
-    def notify(self, method: str, params: dict[str, Any] | None = None) -> None:
-        msg: dict[str, Any] = {"jsonrpc": "2.0", "method": method}
-        if params is not None:
-            msg["params"] = params
-        self._write(msg)
+    def send_notification(
+        self, method: str, parameters: dict[str, Any] | None = None
+    ) -> None:
+        notification_message: dict[str, Any] = {"jsonrpc": "2.0", "method": method}
+        if parameters is not None:
+            notification_message["params"] = parameters
+        self.write_message(notification_message)
 
-    def initialize(self, protocol_version: str = DEFAULT_PROTOCOL_VERSION) -> dict[str, Any]:
-        resp = self.request(
+    def initialize_server_connection(
+        self, protocol_version: str = DEFAULT_PROTOCOL_VERSION
+    ) -> dict[str, Any]:
+        initialize_response = self.send_request_and_wait_for_response(
             "initialize",
             {
                 "protocolVersion": protocol_version,
@@ -152,17 +174,23 @@ class StdioMcpClient:
                 "clientInfo": {"name": "mcp-contract-tester", "version": __version__},
             },
         )
-        if "error" in resp:
-            raise McpError(f"initialize failed: {resp['error']}")
-        self.notify("notifications/initialized")
-        return resp["result"]
+        if "error" in initialize_response:
+            raise ServerCommunicationError(
+                f"initialize failed: {initialize_response['error']}"
+            )
+        self.send_notification("notifications/initialized")
+        return initialize_response["result"]
 
-    def list_tools(self) -> list[dict[str, Any]]:
-        resp = self.request("tools/list")
-        if "error" in resp:
-            raise McpError(f"tools/list failed: {resp['error']}")
-        return resp["result"].get("tools") or []
+    def list_tools_from_server(self) -> list[dict[str, Any]]:
+        list_response = self.send_request_and_wait_for_response("tools/list")
+        if "error" in list_response:
+            raise ServerCommunicationError(f"tools/list failed: {list_response['error']}")
+        return list_response["result"].get("tools") or []
 
-    def call_tool(self, name: str, arguments: dict[str, Any]) -> dict[str, Any]:
+    def call_tool_on_server(
+        self, tool_name: str, tool_arguments: dict[str, Any]
+    ) -> dict[str, Any]:
         """Call a tool and return the full JSON-RPC response message."""
-        return self.request("tools/call", {"name": name, "arguments": arguments})
+        return self.send_request_and_wait_for_response(
+            "tools/call", {"name": tool_name, "arguments": tool_arguments}
+        )

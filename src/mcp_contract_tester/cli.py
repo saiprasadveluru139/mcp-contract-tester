@@ -68,10 +68,10 @@ def main(argv: list[str] | None = None) -> int:
         return run_record(cmd, args.out)
 
     if args.command == "replay":
-        from .replay import run_replay
+        from .replay import run_replay_command
 
         cmd = _clean_server_cmd(args.server)
-        return run_replay(args.cassette, cmd or None)
+        return run_replay_command(args.cassette, cmd or None)
 
     parser.error(f"unknown command: {args.command}")
     return 2
