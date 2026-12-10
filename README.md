@@ -17,9 +17,10 @@ returns. Nothing told you what broke — your users' agents found out at runtime
    a description changed, an input schema changed, or a response changed
    shape or outcome.
 
-> Status: v0.2, brand new. It speaks JSON-RPC over stdio, which covers the
-> majority of MCP servers today. HTTP transports, a mock-server mode, and a
-> pytest plugin are on the roadmap — not in this release.
+> Status: v0.3, brand new. Recording works over stdio; replay works over
+> stdio and HTTP (streamable HTTP, plus the legacy HTTP + server-sent-events
+> transport). A mock-server mode and a pytest plugin are on the roadmap —
+> not in this release.
 
 ## Install
 
@@ -91,11 +92,25 @@ protocol stream on stdout is never polluted.
 
 ```
 mcp-contract-tester replay <cassette.json> [-- <server command...>]
+mcp-contract-tester replay --server-url <http://host:port/mcp> <cassette.json>
 ```
 
 Starts the server (the command stored in the cassette, or your override),
 performs `initialize` and `tools/list`, replays every recorded `tools/call`
 with its recorded arguments, and prints a drift report.
+
+With `--server-url` (note: it goes *before* the cassette path), replay talks
+to an already-running HTTP server instead of launching a stdio process. Both
+HTTP transports are supported: streamable HTTP — responses may be plain JSON
+or a server-sent-events stream, and a session identifier assigned by the
+server is sent back on later requests — and the legacy HTTP +
+server-sent-events transport, which is used automatically when the server
+refuses streamable POSTs. A bundled demo HTTP server shows the whole loop:
+
+```bash
+python3 examples/demo_http_server.py --port 8000 &
+mcp-contract-tester replay --server-url http://127.0.0.1:8000/mcp examples/demo.cassette.json
+```
 
 Exit codes:
 
@@ -172,15 +187,28 @@ jobs:
 
 A non-zero exit code fails the job and prints exactly what drifted.
 
-## Limitations in v0.2
+## Limitations in v0.3
 
-- stdio transport only (no HTTP/SSE servers yet).
+- Recording is stdio only; replaying against HTTP servers is supported,
+  recording a session from an HTTP server is not yet.
 - Replay is deterministic by design: it re-sends recorded arguments and
   compares shapes. Tools with side effects will perform those effects again
   on replay — record against a test instance, not production.
 - No redaction of recorded arguments yet; review cassettes before committing.
 
 ## Changelog
+
+### v0.3.0
+
+- Replay over HTTP: `replay --server-url <url>` replays a cassette against
+  an already-running HTTP MCP server — no stdio process to launch. Supports
+  streamable HTTP (JSON or server-sent-events responses, session identifier
+  handling) and falls back automatically to the legacy HTTP +
+  server-sent-events transport when a server refuses streamable POSTs.
+- New example: `examples/demo_http_server.py` serves the demo tools over
+  streamable HTTP (with a `--drifted` variant) so the HTTP replay loop can
+  be tried in seconds.
+- No changes to the cassette format or the stdio record/replay behavior.
 
 ### v0.2.0
 
