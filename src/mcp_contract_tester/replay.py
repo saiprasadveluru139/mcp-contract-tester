@@ -9,7 +9,7 @@ import sys
 
 from .cassette import Cassette, CassetteFileError
 from .client import DEFAULT_PROTOCOL_VERSION, McpError, StdioMcpClient
-from .differ import Change, diff_call, diff_tools
+from .differ import ContractChange, find_recorded_call_response_changes, find_tool_contract_changes
 
 
 def run_replay(cassette_path: str, server_cmd_override: list[str] | None) -> int:
@@ -26,17 +26,17 @@ def run_replay(cassette_path: str, server_cmd_override: list[str] | None) -> int
     print(f"contract: {len(cassette.tools)} tool(s), {len(calls)} recorded call(s)")
     print()
 
-    changes: list[Change] = []
+    changes: list[ContractChange] = []
     try:
         with StdioMcpClient(command) as client:
             client.initialize(cassette.protocol_version or DEFAULT_PROTOCOL_VERSION)
             current_tools = client.list_tools()
-            changes.extend(diff_tools(cassette.tools, current_tools))
+            changes.extend(find_tool_contract_changes(cassette.tools, current_tools))
             for call in calls:
                 name = call.request_parameters.get("name", "")
                 arguments = call.request_parameters.get("arguments") or {}
                 response = client.call_tool(name, arguments)
-                changes.extend(diff_call(call, response))
+                changes.extend(find_recorded_call_response_changes(call, response))
     except McpError as exc:
         print(f"error: replay failed: {exc}", file=sys.stderr)
         return 2

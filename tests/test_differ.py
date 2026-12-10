@@ -1,7 +1,12 @@
 from mcp_contract_tester.cassette import RecordedExchange
-from mcp_contract_tester.differ import diff_call, diff_json, diff_tools, shape_of
+from mcp_contract_tester.differ import (
+    find_json_value_differences,
+    find_recorded_call_response_changes,
+    find_tool_contract_changes,
+    structural_shape_of_value,
+)
 
-ADD = {
+ADD_TOOL = {
     "name": "add",
     "description": "Add two numbers.",
     "inputSchema": {
@@ -12,76 +17,85 @@ ADD = {
 }
 
 
-def kinds(changes):
-    return [c.kind for c in changes]
+def change_kinds_of(changes):
+    return [change.change_kind for change in changes]
 
 
 def test_no_drift_for_identical_tools():
-    assert diff_tools([ADD], [dict(ADD)]) == []
+    assert find_tool_contract_changes([ADD_TOOL], [dict(ADD_TOOL)]) == []
 
 
 def test_required_order_is_not_drift():
-    reordered = dict(ADD)
-    reordered["inputSchema"] = {**ADD["inputSchema"], "required": ["b", "a"]}
-    assert diff_tools([ADD], [reordered]) == []
+    reordered_tool = dict(ADD_TOOL)
+    reordered_tool["inputSchema"] = {**ADD_TOOL["inputSchema"], "required": ["b", "a"]}
+    assert find_tool_contract_changes([ADD_TOOL], [reordered_tool]) == []
 
 
 def test_tool_added_and_removed():
-    changes = diff_tools([ADD], [])
-    assert kinds(changes) == ["tool.removed"]
-    changes = diff_tools([], [ADD])
-    assert kinds(changes) == ["tool.added"]
+    changes = find_tool_contract_changes([ADD_TOOL], [])
+    assert change_kinds_of(changes) == ["tool.removed"]
+    changes = find_tool_contract_changes([], [ADD_TOOL])
+    assert change_kinds_of(changes) == ["tool.added"]
 
 
 def test_description_change_detected():
-    changed = {**ADD, "description": "Add two numbers, differently."}
-    changes = diff_tools([ADD], [changed])
-    assert kinds(changes) == ["tool.description"]
+    changed_tool = {**ADD_TOOL, "description": "Add two numbers, differently."}
+    changes = find_tool_contract_changes([ADD_TOOL], [changed_tool])
+    assert change_kinds_of(changes) == ["tool.description"]
 
 
 def test_schema_type_change_detected_with_path():
-    changed = {
-        **ADD,
+    changed_tool = {
+        **ADD_TOOL,
         "inputSchema": {
-            **ADD["inputSchema"],
+            **ADD_TOOL["inputSchema"],
             "properties": {"a": {"type": "number"}, "b": {"type": "string"}},
         },
     }
-    changes = diff_tools([ADD], [changed])
-    assert kinds(changes) == ["tool.schema"]
-    assert "properties.b.type" in changes[0].detail
+    changes = find_tool_contract_changes([ADD_TOOL], [changed_tool])
+    assert change_kinds_of(changes) == ["tool.schema"]
+    assert "properties.b.type" in changes[0].change_detail
 
 
 def test_schema_required_added_detected():
-    changed = {
-        **ADD,
-        "inputSchema": {**ADD["inputSchema"], "required": ["a", "b", "c"]},
+    changed_tool = {
+        **ADD_TOOL,
+        "inputSchema": {**ADD_TOOL["inputSchema"], "required": ["a", "b", "c"]},
     }
-    changes = diff_tools([ADD], [changed])
-    assert any(c.kind == "tool.schema" for c in changes)
+    changes = find_tool_contract_changes([ADD_TOOL], [changed_tool])
+    assert any(change.change_kind == "tool.schema" for change in changes)
 
 
-def test_diff_json_scalars_and_nesting():
-    assert diff_json({"a": 1}, {"a": 1}) == []
-    assert diff_json({"a": 1}, {"a": 2}) == ["$.a: 1 -> 2"]
-    assert diff_json({"a": {"b": "x"}}, {"a": {"b": 3}}) == [
+def test_json_value_differences_for_scalars_and_nesting():
+    assert find_json_value_differences({"a": 1}, {"a": 1}) == []
+    assert find_json_value_differences({"a": 1}, {"a": 2}) == ["$.a: 1 -> 2"]
+    assert find_json_value_differences({"a": {"b": "x"}}, {"a": {"b": 3}}) == [
         "$.a.b: type string -> number"
     ]
 
 
 def test_shape_ignores_leaf_values():
-    a = {"content": [{"type": "text", "text": "5"}]}
-    b = {"content": [{"type": "text", "text": "some other string"}]}
-    assert shape_of(a) == shape_of(b)
+    first_response = {"content": [{"type": "text", "text": "5"}]}
+    second_response = {"content": [{"type": "text", "text": "some other string"}]}
+    assert structural_shape_of_value(first_response) == structural_shape_of_value(
+        second_response
+    )
 
 
 def test_shape_detects_structure_change():
-    a = {"content": [{"type": "text", "text": "5"}]}
-    b = {"content": [{"type": "text", "text": "5"}, {"type": "text", "text": "extra"}]}
-    assert shape_of(a) != shape_of(b)
+    recorded_response = {"content": [{"type": "text", "text": "5"}]}
+    changed_response = {
+        "content": [
+            {"type": "text", "text": "5"},
+            {"type": "text", "text": "extra"},
+        ]
+    }
+    assert structural_shape_of_value(recorded_response) != structural_shape_of_value(
+        changed_response
+    )
 
 
-def _call_exchange(result):
+def build_recorded_call_exchange(result):
     return RecordedExchange(
         method="tools/call",
         request_message={
@@ -94,25 +108,44 @@ def _call_exchange(result):
     )
 
 
-def test_diff_call_same_shape_no_changes():
-    recorded = _call_exchange({"content": [{"type": "text", "text": "5"}]})
-    current = {"jsonrpc": "2.0", "id": 1, "result": {"content": [{"type": "text", "text": "5"}]}}
-    assert diff_call(recorded, current) == []
-
-
-def test_diff_call_shape_change():
-    recorded = _call_exchange({"content": [{"type": "text", "text": "5"}]})
-    current = {
+def test_recorded_call_same_shape_has_no_changes():
+    recorded_exchange = build_recorded_call_exchange(
+        {"content": [{"type": "text", "text": "5"}]}
+    )
+    current_response = {
         "jsonrpc": "2.0",
         "id": 1,
-        "result": {"content": [{"type": "text", "text": "5"}, {"type": "image", "data": "..."}]},
+        "result": {"content": [{"type": "text", "text": "5"}]},
     }
-    changes = diff_call(recorded, current)
-    assert changes and all(c.kind == "response.shape" for c in changes)
+    assert find_recorded_call_response_changes(recorded_exchange, current_response) == []
 
 
-def test_diff_call_outcome_change():
-    recorded = _call_exchange({"content": [{"type": "text", "text": "5"}]})
-    current = {"jsonrpc": "2.0", "id": 1, "error": {"code": -32602, "message": "bad params"}}
-    changes = diff_call(recorded, current)
-    assert kinds(changes) == ["response.error"]
+def test_recorded_call_shape_change_detected():
+    recorded_exchange = build_recorded_call_exchange(
+        {"content": [{"type": "text", "text": "5"}]}
+    )
+    current_response = {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "result": {
+            "content": [
+                {"type": "text", "text": "5"},
+                {"type": "image", "data": "..."},
+            ]
+        },
+    }
+    changes = find_recorded_call_response_changes(recorded_exchange, current_response)
+    assert changes and all(change.change_kind == "response.shape" for change in changes)
+
+
+def test_recorded_call_outcome_change_detected():
+    recorded_exchange = build_recorded_call_exchange(
+        {"content": [{"type": "text", "text": "5"}]}
+    )
+    current_response = {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "error": {"code": -32602, "message": "bad params"},
+    }
+    changes = find_recorded_call_response_changes(recorded_exchange, current_response)
+    assert change_kinds_of(changes) == ["response.error"]
