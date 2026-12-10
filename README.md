@@ -1,0 +1,191 @@
+# mcp-contract-tester
+
+**Record an MCP server session once. Replay it in CI. Fail the build when the contract drifts.**
+
+You changed a tool's input schema. Or its description. Or the shape of what it
+returns. Nothing told you what broke — your users' agents found out at runtime.
+
+`mcp-contract-tester` is a small, dependency-free CLI that gives MCP
+(Model Context Protocol) servers the regression test they don't have:
+
+1. **Record** a real session with your server once, through a stdio proxy.
+   The session — `initialize`, `tools/list`, every `tools/call` — is saved as
+   a JSON *cassette*.
+2. **Replay** the cassette against the server in CI. The tool re-runs the
+   recorded calls and diffs the live server against the recording.
+3. **Fail** (exit code 1) when anything drifted: a tool was added or removed,
+   a description changed, an input schema changed, or a response changed
+   shape or outcome.
+
+> Status: v0.1, brand new. It speaks JSON-RPC over stdio, which covers the
+> majority of MCP servers today. HTTP transports, a mock-server mode, and a
+> pytest plugin are on the roadmap — not in this release.
+
+## Install
+
+```bash
+pip install git+https://github.com/saiprasadveluru139/mcp-contract-tester.git
+```
+
+Or from a clone:
+
+```bash
+git clone https://github.com/saiprasadveluru139/mcp-contract-tester.git
+cd mcp-contract-tester
+pip install .
+```
+
+Requires Python 3.11+. No runtime dependencies. This installs two equivalent
+commands: `mcp-contract-tester` and the shorter alias `mct`.
+
+## Quickstart (2 minutes, uses the bundled demo server)
+
+The repo ships a tiny demo MCP server, a scripted client session, and a
+pre-recorded cassette, so you can see the whole loop immediately:
+
+```bash
+# Replay the shipped cassette against the unchanged demo server: passes.
+mcp-contract-tester replay examples/demo.cassette.json
+
+# Replay it against the deliberately drifted variant: fails, exit code 1.
+mcp-contract-tester replay examples/demo.cassette.json -- python3 examples/demo_server_drifted.py
+```
+
+The drifted run reports, among other things:
+
+```
+DRIFT DETECTED: 5 change(s)
+  [tool.added] multiply: tool is offered now but was not in the recording
+  [tool.description] add: description changed: 'Add two numbers and return the sum.' -> ...
+  [tool.schema] add: inputSchema.properties.b.type: 'number' -> 'string'
+  [response.shape] greet({'name': 'Ada'}): result.object.content.length: 1 -> 2
+```
+
+To record the cassette yourself, pipe any client session through the proxy
+(the session script in `examples/session.jsonl` is a minimal one):
+
+```bash
+cat examples/session.jsonl | mcp-contract-tester record \
+    --out examples/demo.cassette.json -- python3 examples/demo_server.py
+```
+
+In real use you point your actual MCP client at the proxy instead: configure
+the client to launch `mcp-contract-tester record --out session.cassette.json -- <your server command>`
+and use the server normally. Every exchange is forwarded untouched and
+captured on the way through.
+
+## Commands
+
+### `record`
+
+```
+mcp-contract-tester record --out <cassette.json> -- <server command...>
+```
+
+Spawns the server, proxies stdio between your client and the server, and on
+exit writes the cassette. Server stderr passes through to your terminal; the
+protocol stream on stdout is never polluted.
+
+### `replay`
+
+```
+mcp-contract-tester replay <cassette.json> [-- <server command...>]
+```
+
+Starts the server (the command stored in the cassette, or your override),
+performs `initialize` and `tools/list`, replays every recorded `tools/call`
+with its recorded arguments, and prints a drift report.
+
+Exit codes:
+
+| Code | Meaning                                        |
+|------|------------------------------------------------|
+| 0    | No drift — the contract still matches.         |
+| 1    | Drift detected (see report).                   |
+| 2    | Replay could not run (bad cassette, server down, timeout). |
+
+## What counts as drift
+
+- **Tools added or removed** since the recording.
+- **Tool description changed** — descriptions are part of the contract;
+  agents read them to decide how to call your tools.
+- **Input schema changed** — property types, added/removed properties,
+  `required` changes, nested changes (reported with a JSON path, e.g.
+  `inputSchema.properties.b.type: 'number' -> 'string'`). The order of names
+  in a `required` list is *not* drift.
+- **Response shape changed** — responses are compared structurally, not by
+  value: strings/numbers are abstracted to their types, so a different sum or
+  a fresh timestamp is fine, but a missing key, a new content block, or a
+  type change is drift. Array length is part of the shape — replaying the
+  same call with the same arguments should return the same number of items.
+- **Outcome changed** — a call that succeeded now returns an error (or the
+  reverse).
+
+## Cassette format
+
+One JSON file per recorded session, designed to be committed to your repo
+and reviewed in pull requests:
+
+```json
+{
+  "format": "mcp-contract-tester/cassette",
+  "version": 1,
+  "recorded_at": "2026-12-10T18:04:42+00:00",
+  "server": {
+    "command": ["python3", "examples/demo_server.py"],
+    "info": {"name": "demo-server", "version": "1.0.0"},
+    "protocol_version": "2025-06-18",
+    "capabilities": {"tools": {}}
+  },
+  "tools": [ "... tool objects exactly as returned by tools/list ..." ],
+  "exchanges": [
+    {"method": "initialize", "request": {"...": "..."}, "response": {"...": "..."}},
+    {"method": "tools/list", "request": {"...": "..."}, "response": {"...": "..."}},
+    {"method": "tools/call", "request": {"...": "..."}, "response": {"...": "..."}}
+  ]
+}
+```
+
+`response` is `null` for notifications. Cassettes contain whatever your
+client sent — review one before committing it if your arguments could
+contain secrets.
+
+## Use it in CI (GitHub Actions)
+
+Record a cassette locally, commit it, and replay it on every pull request:
+
+```yaml
+name: mcp-contract
+on: [pull_request]
+jobs:
+  replay:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install git+https://github.com/saiprasadveluru139/mcp-contract-tester.git
+      - run: mcp-contract-tester replay tests/contract.cassette.json -- python3 server.py
+```
+
+A non-zero exit code fails the job and prints exactly what drifted.
+
+## Limitations in v0.1
+
+- stdio transport only (no HTTP/SSE servers yet).
+- Replay is deterministic by design: it re-sends recorded arguments and
+  compares shapes. Tools with side effects will perform those effects again
+  on replay — record against a test instance, not production.
+- No redaction of recorded arguments yet; review cassettes before committing.
+
+## Development
+
+```bash
+pip install -e ".[dev]"
+pytest
+```
+
+## License
+
+MIT — see [LICENSE](LICENSE).
