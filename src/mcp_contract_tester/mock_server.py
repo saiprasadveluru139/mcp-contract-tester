@@ -1,7 +1,8 @@
-"""The ``mock`` command's answer book: responses served from a cassette.
+"""The ``mock`` command: serve a stand-in MCP server from a cassette.
 
-A :class:`MockServerResponses` is built from a recorded cassette and
-answers MCP requests straight from the recording:
+Point a client (or CI) at the mock instead of the real server and it
+answers from the recording — no live server, no keys, no cost. The
+answers come from a :class:`MockServerResponses`:
 
 * ``initialize`` — the recorded initialize result (or one assembled from
   the cassette's server information when the recording has none).
@@ -18,9 +19,10 @@ from __future__ import annotations
 
 import copy
 import json
-from typing import Any
+import sys
+from typing import Any, TextIO
 
-from .cassette import Cassette, RecordedExchange
+from .cassette import Cassette, CassetteFileError, RecordedExchange
 from .client import DEFAULT_PROTOCOL_VERSION
 
 NO_RECORDED_RESPONSE_ERROR_CODE = -32000
@@ -133,3 +135,53 @@ class MockServerResponses:
             f"method not found: {method_name} (this mock server answers "
             "initialize, tools/list, tools/call, and ping from its cassette)",
         )
+
+
+# -- stdio serving -----------------------------------------------------------
+
+
+def serve_mock_server_over_standard_input_output(
+    mock_responses: MockServerResponses,
+    input_stream: TextIO,
+    output_stream: TextIO,
+) -> None:
+    """Answer newline-delimited JSON-RPC messages until the input closes."""
+    for input_line in input_stream:
+        stripped_line = input_line.strip()
+        if not stripped_line:
+            continue
+        try:
+            request_message = json.loads(stripped_line)
+        except json.JSONDecodeError:
+            continue
+        if not isinstance(request_message, dict):
+            continue
+        response_message = mock_responses.build_response_message(request_message)
+        if response_message is not None:
+            output_stream.write(json.dumps(response_message) + "\n")
+            output_stream.flush()
+
+
+# -- the command ---------------------------------------------------------------
+
+
+def run_mock_command(cassette_path: str) -> int:
+    try:
+        cassette = Cassette.load_from_file(cassette_path)
+    except CassetteFileError as cassette_error:
+        print(f"error: {cassette_error}", file=sys.stderr)
+        return 2
+    mock_responses = MockServerResponses(cassette)
+    recorded_call_count = len(cassette.recorded_tool_calls())
+    print(
+        f"mock server: serving {len(cassette.tools)} tool(s) and "
+        f"{recorded_call_count} recorded call(s) from {cassette_path} over stdio",
+        file=sys.stderr,
+    )
+    try:
+        serve_mock_server_over_standard_input_output(
+            mock_responses, sys.stdin, sys.stdout
+        )
+    except KeyboardInterrupt:
+        pass
+    return 0

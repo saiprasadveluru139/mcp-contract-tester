@@ -3,6 +3,7 @@
 Commands:
   record  Proxy a live session with an MCP server (stdio) and save it as a cassette.
   replay  Replay a cassette against a server and compare the contract for drift.
+  mock    Serve a stand-in MCP server that answers from a cassette.
 """
 
 from __future__ import annotations
@@ -63,6 +64,15 @@ def build_argument_parser() -> argparse.ArgumentParser:
             "Defaults to the command stored in the cassette."
         ),
     )
+
+    mock_subcommand_parser = subcommand_parsers.add_parser(
+        "mock",
+        help=(
+            "Serve a stand-in MCP server that answers initialize, tools/list, "
+            "and tools/call from a cassette — no live server needed."
+        ),
+    )
+    mock_subcommand_parser.add_argument("cassette", help="Path to a cassette JSON file.")
     return argument_parser
 
 
@@ -91,6 +101,11 @@ def main(argument_list: list[str] | None = None) -> int:
             server_command or None,
             server_url=parsed_arguments.server_url,
         )
+
+    if parsed_arguments.command == "mock":
+        from .mock_server import run_mock_command
+
+        return run_mock_command(parsed_arguments.cassette)
 
     argument_parser.error(f"unknown command: {parsed_arguments.command}")
     return 2
