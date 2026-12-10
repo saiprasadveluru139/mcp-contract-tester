@@ -216,6 +216,37 @@ def test_parse_server_sent_event_blocks():
     assert json.loads(parsed_events[1][1])["id"] == 1
 
 
+def test_replay_cli_against_http_server(streamable_json_server):
+    import os
+    import subprocess
+    import sys
+
+    environment = dict(os.environ)
+    environment["PYTHONPATH"] = (
+        str(REPOSITORY_ROOT / "src")
+        + os.pathsep
+        + environment.get("PYTHONPATH", "")
+    )
+    cli_result = subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "mcp_contract_tester",
+            "replay",
+            "--server-url",
+            server_url(streamable_json_server),
+            str(EXAMPLES_DIRECTORY / "demo.cassette.json"),
+        ],
+        capture_output=True,
+        text=True,
+        cwd=REPOSITORY_ROOT,
+        env=environment,
+        timeout=60,
+    )
+    assert cli_result.returncode == 0, cli_result.stdout + cli_result.stderr
+    assert "no drift" in cli_result.stdout
+
+
 def test_replay_command_against_http_server(streamable_json_server, capsys):
     from mcp_contract_tester.replay import run_replay_command
 
