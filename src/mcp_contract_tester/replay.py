@@ -7,20 +7,20 @@ from __future__ import annotations
 
 import sys
 
-from .cassette import Cassette, CassetteError
+from .cassette import Cassette, CassetteFileError
 from .client import DEFAULT_PROTOCOL_VERSION, McpError, StdioMcpClient
 from .differ import Change, diff_call, diff_tools
 
 
 def run_replay(cassette_path: str, server_cmd_override: list[str] | None) -> int:
     try:
-        cassette = Cassette.load(cassette_path)
-    except CassetteError as exc:
+        cassette = Cassette.load_from_file(cassette_path)
+    except CassetteFileError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
 
     command = server_cmd_override or cassette.server_command
-    calls = cassette.tool_calls()
+    calls = cassette.recorded_tool_calls()
     print(f"cassette: {cassette_path} (recorded {cassette.recorded_at or 'unknown'})")
     print(f"server:   {' '.join(command)}")
     print(f"contract: {len(cassette.tools)} tool(s), {len(calls)} recorded call(s)")
@@ -33,8 +33,8 @@ def run_replay(cassette_path: str, server_cmd_override: list[str] | None) -> int
             current_tools = client.list_tools()
             changes.extend(diff_tools(cassette.tools, current_tools))
             for call in calls:
-                name = call.params.get("name", "")
-                arguments = call.params.get("arguments") or {}
+                name = call.request_parameters.get("name", "")
+                arguments = call.request_parameters.get("arguments") or {}
                 response = client.call_tool(name, arguments)
                 changes.extend(diff_call(call, response))
     except McpError as exc:

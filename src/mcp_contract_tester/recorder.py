@@ -18,7 +18,7 @@ import threading
 from datetime import datetime, timezone
 from typing import Any
 
-from .cassette import Cassette, Exchange
+from .cassette import Cassette, RecordedExchange
 
 
 def run_record(server_cmd: list[str], out_path: str) -> int:
@@ -35,7 +35,7 @@ def run_record(server_cmd: list[str], out_path: str) -> int:
         return 2
 
     pending: dict[Any, dict[str, Any]] = {}
-    exchanges: list[Exchange] = []
+    exchanges: list[RecordedExchange] = []
     lock = threading.Lock()
 
     def pump_client_to_server() -> None:
@@ -54,7 +54,7 @@ def run_record(server_cmd: list[str], out_path: str) -> int:
                                 pending[msg["id"]] = msg
                             else:  # notification: no response will follow
                                 exchanges.append(
-                                    Exchange(method=msg["method"], request=msg, response=None)
+                                    RecordedExchange(method=msg["method"], request_message=msg, response_message=None)
                                 )
                 proc.stdin.write(line if line.endswith("\n") else line + "\n")
                 proc.stdin.flush()
@@ -85,10 +85,10 @@ def run_record(server_cmd: list[str], out_path: str) -> int:
                 request = pending.pop(msg["id"], None)
                 if request is not None:
                     exchanges.append(
-                        Exchange(
+                        RecordedExchange(
                             method=str(request.get("method", "")),
-                            request=request,
-                            response=msg,
+                            request_message=request,
+                            response_message=msg,
                         )
                     )
 
@@ -104,17 +104,17 @@ def run_record(server_cmd: list[str], out_path: str) -> int:
         exchanges=exchanges,
     )
     for exchange in exchanges:
-        result = exchange.result
+        result = exchange.response_result
         if not isinstance(result, dict):
             continue
         if exchange.method == "initialize":
-            cassette.server_info = result.get("serverInfo") or {}
+            cassette.server_information = result.get("serverInfo") or {}
             cassette.protocol_version = result.get("protocolVersion")
-            cassette.capabilities = result.get("capabilities") or {}
+            cassette.server_capabilities = result.get("capabilities") or {}
         elif exchange.method == "tools/list":
             cassette.tools = result.get("tools") or []
 
-    cassette.save(out_path)
+    cassette.save_to_file(out_path)
     print(
         f"recorded {len(exchanges)} exchange(s), {len(cassette.tools)} tool(s) -> {out_path}",
         file=sys.stderr,

@@ -30,128 +30,144 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-CASSETTE_FORMAT = "mcp-contract-tester/cassette"
-CASSETTE_VERSION = 1
+CASSETTE_FORMAT_IDENTIFIER = "mcp-contract-tester/cassette"
+CASSETTE_FORMAT_VERSION = 1
 
 
-class CassetteError(ValueError):
+class CassetteFileError(ValueError):
     """Raised when a cassette file is missing, malformed, or unsupported."""
 
 
 @dataclass
-class Exchange:
+class RecordedExchange:
     """One request/response pair from the recorded session."""
 
     method: str
-    request: dict[str, Any]
-    response: dict[str, Any] | None = None
+    request_message: dict[str, Any]
+    response_message: dict[str, Any] | None = None
 
     @property
-    def params(self) -> dict[str, Any]:
-        return self.request.get("params") or {}
+    def request_parameters(self) -> dict[str, Any]:
+        return self.request_message.get("params") or {}
 
     @property
-    def result(self) -> Any:
-        if not self.response:
+    def response_result(self) -> Any:
+        if not self.response_message:
             return None
-        return self.response.get("result")
+        return self.response_message.get("result")
 
     @property
-    def is_error(self) -> bool:
-        if not self.response:
+    def response_is_error(self) -> bool:
+        if not self.response_message:
             return False
-        if "error" in self.response:
+        if "error" in self.response_message:
             return True
-        result = self.response.get("result")
+        result = self.response_message.get("result")
         return isinstance(result, dict) and bool(result.get("isError"))
 
-    def to_dict(self) -> dict[str, Any]:
-        return {"method": self.method, "request": self.request, "response": self.response}
+    def to_json_data(self) -> dict[str, Any]:
+        return {
+            "method": self.method,
+            "request": self.request_message,
+            "response": self.response_message,
+        }
 
     @classmethod
-    def from_dict(cls, data: Any) -> "Exchange":
-        if not isinstance(data, dict) or "method" not in data or "request" not in data:
-            raise CassetteError(f"malformed exchange entry: {data!r:.120}")
+    def from_json_data(cls, exchange_data: Any) -> "RecordedExchange":
+        if (
+            not isinstance(exchange_data, dict)
+            or "method" not in exchange_data
+            or "request" not in exchange_data
+        ):
+            raise CassetteFileError(f"malformed exchange entry: {exchange_data!r:.120}")
         return cls(
-            method=str(data["method"]),
-            request=data["request"],
-            response=data.get("response"),
+            method=str(exchange_data["method"]),
+            request_message=exchange_data["request"],
+            response_message=exchange_data.get("response"),
         )
 
 
 @dataclass
 class Cassette:
     server_command: list[str]
-    server_info: dict[str, Any] = field(default_factory=dict)
+    server_information: dict[str, Any] = field(default_factory=dict)
     protocol_version: str | None = None
-    capabilities: dict[str, Any] = field(default_factory=dict)
+    server_capabilities: dict[str, Any] = field(default_factory=dict)
     tools: list[dict[str, Any]] = field(default_factory=list)
-    exchanges: list[Exchange] = field(default_factory=list)
+    exchanges: list[RecordedExchange] = field(default_factory=list)
     recorded_at: str = ""
 
-    def tool_calls(self) -> list[Exchange]:
+    def recorded_tool_calls(self) -> list[RecordedExchange]:
         """The recorded tools/call exchanges, in recorded order."""
-        return [e for e in self.exchanges if e.method == "tools/call"]
+        return [exchange for exchange in self.exchanges if exchange.method == "tools/call"]
 
-    def tool_map(self) -> dict[str, dict[str, Any]]:
-        return {t.get("name", ""): t for t in self.tools}
+    def tools_by_name(self) -> dict[str, dict[str, Any]]:
+        return {tool.get("name", ""): tool for tool in self.tools}
 
-    def to_dict(self) -> dict[str, Any]:
+    def to_json_data(self) -> dict[str, Any]:
         return {
-            "format": CASSETTE_FORMAT,
-            "version": CASSETTE_VERSION,
+            "format": CASSETTE_FORMAT_IDENTIFIER,
+            "version": CASSETTE_FORMAT_VERSION,
             "recorded_at": self.recorded_at,
             "server": {
                 "command": self.server_command,
-                "info": self.server_info,
+                "info": self.server_information,
                 "protocol_version": self.protocol_version,
-                "capabilities": self.capabilities,
+                "capabilities": self.server_capabilities,
             },
             "tools": self.tools,
-            "exchanges": [e.to_dict() for e in self.exchanges],
+            "exchanges": [exchange.to_json_data() for exchange in self.exchanges],
         }
 
     @classmethod
-    def from_dict(cls, data: Any) -> "Cassette":
-        if not isinstance(data, dict):
-            raise CassetteError("cassette root must be a JSON object")
-        if data.get("format") != CASSETTE_FORMAT:
-            raise CassetteError(
-                f"not an mcp-contract-tester cassette (format={data.get('format')!r})"
+    def from_json_data(cls, cassette_data: Any) -> "Cassette":
+        if not isinstance(cassette_data, dict):
+            raise CassetteFileError("cassette root must be a JSON object")
+        if cassette_data.get("format") != CASSETTE_FORMAT_IDENTIFIER:
+            raise CassetteFileError(
+                f"not an mcp-contract-tester cassette (format={cassette_data.get('format')!r})"
             )
-        if data.get("version") != CASSETTE_VERSION:
-            raise CassetteError(
-                f"unsupported cassette version {data.get('version')!r}; "
-                f"this tool reads version {CASSETTE_VERSION}"
+        if cassette_data.get("version") != CASSETTE_FORMAT_VERSION:
+            raise CassetteFileError(
+                f"unsupported cassette version {cassette_data.get('version')!r}; "
+                f"this tool reads version {CASSETTE_FORMAT_VERSION}"
             )
-        server = data.get("server") or {}
-        command = server.get("command")
-        if not isinstance(command, list) or not command:
-            raise CassetteError("cassette is missing server.command")
-        exchanges_raw = data.get("exchanges")
-        if not isinstance(exchanges_raw, list):
-            raise CassetteError("cassette is missing its exchanges list")
+        server_section = cassette_data.get("server") or {}
+        server_command = server_section.get("command")
+        if not isinstance(server_command, list) or not server_command:
+            raise CassetteFileError("cassette is missing server.command")
+        raw_exchanges = cassette_data.get("exchanges")
+        if not isinstance(raw_exchanges, list):
+            raise CassetteFileError("cassette is missing its exchanges list")
         return cls(
-            server_command=[str(c) for c in command],
-            server_info=server.get("info") or {},
-            protocol_version=server.get("protocol_version"),
-            capabilities=server.get("capabilities") or {},
-            tools=data.get("tools") or [],
-            exchanges=[Exchange.from_dict(e) for e in exchanges_raw],
-            recorded_at=data.get("recorded_at") or "",
+            server_command=[str(command_part) for command_part in server_command],
+            server_information=server_section.get("info") or {},
+            protocol_version=server_section.get("protocol_version"),
+            server_capabilities=server_section.get("capabilities") or {},
+            tools=cassette_data.get("tools") or [],
+            exchanges=[
+                RecordedExchange.from_json_data(raw_exchange) for raw_exchange in raw_exchanges
+            ],
+            recorded_at=cassette_data.get("recorded_at") or "",
         )
 
-    def save(self, path: str | Path) -> None:
-        Path(path).write_text(json.dumps(self.to_dict(), indent=2) + "\n", encoding="utf-8")
+    def save_to_file(self, cassette_path: str | Path) -> None:
+        Path(cassette_path).write_text(
+            json.dumps(self.to_json_data(), indent=2) + "\n", encoding="utf-8"
+        )
 
     @classmethod
-    def load(cls, path: str | Path) -> "Cassette":
+    def load_from_file(cls, cassette_path: str | Path) -> "Cassette":
         try:
-            text = Path(path).read_text(encoding="utf-8")
-        except OSError as exc:
-            raise CassetteError(f"cannot read cassette {path}: {exc}") from exc
+            file_text = Path(cassette_path).read_text(encoding="utf-8")
+        except OSError as read_error:
+            raise CassetteFileError(
+                f"cannot read cassette {cassette_path}: {read_error}"
+            ) from read_error
         try:
-            data = json.loads(text)
-        except json.JSONDecodeError as exc:
-            raise CassetteError(f"cassette {path} is not valid JSON: {exc}") from exc
-        return cls.from_dict(data)
+            cassette_data = json.loads(file_text)
+        except json.JSONDecodeError as parse_error:
+            raise CassetteFileError(
+                f"cassette {cassette_path} is not valid JSON: {parse_error}"
+            ) from parse_error
+        return cls.from_json_data(cassette_data)

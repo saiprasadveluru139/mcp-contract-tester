@@ -6,7 +6,7 @@ import copy
 from dataclasses import dataclass
 from typing import Any
 
-from .cassette import Exchange
+from .cassette import RecordedExchange
 
 
 @dataclass
@@ -157,14 +157,14 @@ def _response_state(response: dict[str, Any] | None) -> str:
     return "ok"
 
 
-def diff_call(recorded: Exchange, current_response: dict[str, Any]) -> list[Change]:
+def diff_call(recorded: RecordedExchange, current_response: dict[str, Any]) -> list[Change]:
     """Diff one recorded tools/call exchange against its replayed response."""
-    name = recorded.params.get("name", "?")
-    arguments = recorded.params.get("arguments") or {}
+    name = recorded.request_parameters.get("name", "?")
+    arguments = recorded.request_parameters.get("arguments") or {}
     label = f"{name}({_short(arguments, 40)})"
     changes: list[Change] = []
 
-    old_state = _response_state(recorded.response)
+    old_state = _response_state(recorded.response_message)
     new_state = _response_state(current_response)
     if old_state != new_state:
         detail = f"outcome changed: {old_state} -> {new_state}"
@@ -173,7 +173,7 @@ def diff_call(recorded: Exchange, current_response: dict[str, Any]) -> list[Chan
         changes.append(Change("response.error", label, detail))
         return changes  # shapes are not comparable across outcome changes
 
-    old_result = recorded.result
+    old_result = recorded.response_result
     new_result = current_response.get("result")
     for line in diff_json(shape_of(old_result), shape_of(new_result), path="result"):
         changes.append(Change("response.shape", label, line))

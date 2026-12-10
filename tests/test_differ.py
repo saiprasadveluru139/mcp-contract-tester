@@ -1,4 +1,4 @@
-from mcp_contract_tester.cassette import Exchange
+from mcp_contract_tester.cassette import RecordedExchange
 from mcp_contract_tester.differ import diff_call, diff_json, diff_tools, shape_of
 
 ADD = {
@@ -82,15 +82,15 @@ def test_shape_detects_structure_change():
 
 
 def _call_exchange(result):
-    return Exchange(
+    return RecordedExchange(
         method="tools/call",
-        request={
+        request_message={
             "jsonrpc": "2.0",
             "id": 7,
             "method": "tools/call",
             "params": {"name": "add", "arguments": {"a": 2, "b": 3}},
         },
-        response={"jsonrpc": "2.0", "id": 7, "result": result},
+        response_message={"jsonrpc": "2.0", "id": 7, "result": result},
     )
 
 

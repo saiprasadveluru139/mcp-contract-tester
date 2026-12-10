@@ -48,10 +48,10 @@ def test_record_then_replay_round_trip(tmp_path):
 
     from mcp_contract_tester.cassette import Cassette
 
-    cassette = Cassette.load(cassette_path)
+    cassette = Cassette.load_from_file(cassette_path)
     assert {t["name"] for t in cassette.tools} == {"add", "greet"}
-    assert cassette.server_info.get("name") == "demo-server"
-    assert len(cassette.tool_calls()) == 2
+    assert cassette.server_information.get("name") == "demo-server"
+    assert len(cassette.recorded_tool_calls()) == 2
 
     replay_ok = _run_cli(["replay", str(cassette_path)])
     assert replay_ok.returncode == 0, replay_ok.stdout + replay_ok.stderr
