@@ -5,6 +5,28 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.5.0] - 2026-12-10
+
+### Added
+
+- Argument redaction, so a cassette is safe to commit even when a tool
+  call carried a secret. `record` now replaces sensitive tool-call
+  argument values with `[REDACTED]` before saving: a built-in list of
+  common sensitive names (`password`, `api_key`, `access_token`,
+  `secret`, `token`, and similar) is always applied, matched
+  case-insensitively at any depth inside nested objects and lists, and
+  `record --redact <argument-name>` adds project-specific names.
+- New `redact` command: write a redacted copy of an existing cassette
+  (`redact <cassette> --out <file> [--redact <name> ...]`); the original
+  file is left untouched.
+
+### Notes
+
+- Redaction matches argument names only — a secret under an innocent
+  name is not caught, so review cassettes before committing. Replaying
+  or mocking from a redacted cassette sends `[REDACTED]` as the value,
+  because the original value is gone.
+
 ## [0.4.0] - 2026-12-10
 
 ### Added

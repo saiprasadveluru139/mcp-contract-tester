@@ -20,9 +20,11 @@ returns. Nothing told you what broke — your users' agents found out at runtime
    server, so clients and CI can run against it with no live server, no
    keys, and no cost.
 
-> Status: v0.4, brand new. Recording works over stdio; replay works over
+> Status: v0.5, brand new. Recording works over stdio; replay works over
 > stdio and HTTP (streamable HTTP, plus the legacy HTTP + server-sent-events
-> transport); the mock serves over stdio and streamable HTTP. Roadmap: a
+> transport); the mock serves over stdio and streamable HTTP; sensitive
+> tool-call argument values are redacted before a cassette is saved, and a
+> `redact` command cleans up cassettes recorded earlier. Roadmap: a
 > pytest plugin is planned, and the next publishing step is a PyPI release
 > so `pip install mcp-contract-tester` works without the git URL below.
 
@@ -160,6 +162,33 @@ legacy HTTP + server-sent-events transport is not served). The mock
 runs until its input closes (stdio) or you stop it with Ctrl-C (HTTP);
 a bad cassette exits immediately with code 2.
 
+### `redact`
+
+```
+mcp-contract-tester redact <cassette.json> --out <redacted-cassette.json> [--redact <argument-name> ...]
+```
+
+Writes a copy of a cassette with sensitive tool-call argument values
+replaced by `[REDACTED]`. Use it on cassettes recorded before v0.5, or
+whenever you want a shareable copy: the original file is left untouched.
+
+Redaction matches argument **names**, case-insensitively, at any depth
+(inside nested objects and lists of objects). A built-in list is always
+applied — `password`, `api_key`, `apikey`, `access_token`,
+`refresh_token`, `secret`, `client_secret`, `token`, `authorization`,
+`auth`, `credential`, `credentials`, `private_key`, `session_token` —
+and `--redact <argument-name>` adds your own names (repeat the flag for
+several). Only the *values* are replaced: argument names, call structure,
+tool schemas, and responses stay exactly as recorded, so the redacted
+cassette still documents the shape of every call. The `record` command
+applies the same redaction automatically before saving, and accepts the
+same `--redact` flag for extra names.
+
+One consequence to know: replaying or mocking from a redacted cassette
+sends `[REDACTED]` as the argument value, because the original is gone.
+That is the right trade for a cassette you commit or share; keep an
+unredacted copy privately only if you need byte-exact replay.
+
 ## What counts as drift
 
 - **Tools added or removed** since the recording.
@@ -202,9 +231,10 @@ and reviewed in pull requests:
 }
 ```
 
-`response` is `null` for notifications. Cassettes contain whatever your
-client sent — review one before committing it if your arguments could
-contain secrets.
+`response` is `null` for notifications. Tool-call arguments are passed
+through the redactor described below before a cassette is written, but
+review a cassette before committing it anyway: redaction matches argument
+*names*, and a secret hiding under an innocent name will not be caught.
 
 ## Use it in CI (GitHub Actions)
 
@@ -227,7 +257,7 @@ jobs:
 
 A non-zero exit code fails the job and prints exactly what drifted.
 
-## Limitations in v0.4
+## Limitations in v0.5
 
 - Recording is stdio only; replaying against HTTP servers is supported,
   recording a session from an HTTP server is not yet.
@@ -237,11 +267,19 @@ A non-zero exit code fails the job and prints exactly what drifted.
 - The mock answers only what was recorded, and argument matching is
   exact: the same tool called with different arguments has no recorded
   response. The mock's HTTP mode serves streamable HTTP only.
-- No redaction of recorded arguments yet; review cassettes before committing.
+- Redaction matches argument names only: a secret passed under a name
+  like `note` or `text` is not caught. Review cassettes before committing.
 
 ## Changelog
 
 The full changelog is in [CHANGELOG.md](CHANGELOG.md).
+
+### v0.5.0
+
+- Argument redaction: `record` now replaces sensitive tool-call argument
+  values with `[REDACTED]` before saving (built-in list of common secret
+  names, plus your own via `--redact <argument-name>`), and a new
+  `redact` command writes a redacted copy of an existing cassette.
 
 ### v0.4.0
 
