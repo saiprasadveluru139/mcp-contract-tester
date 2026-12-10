@@ -15,11 +15,11 @@ from __future__ import annotations
 
 import json
 import sys
-from typing import Any
+from typing import Any, Callable
 
-SERVER_INFO = {"name": "demo-server", "version": "1.0.0"}
+SERVER_INFORMATION = {"name": "demo-server", "version": "1.0.0"}
 
-TOOLS: list[dict[str, Any]] = [
+TOOL_DEFINITIONS: list[dict[str, Any]] = [
     {
         "name": "add",
         "description": "Add two numbers and return the sum.",
@@ -47,71 +47,79 @@ TOOLS: list[dict[str, Any]] = [
 ]
 
 
-def _text_result(text: str) -> dict[str, Any]:
+def build_text_result(text: str) -> dict[str, Any]:
     return {"content": [{"type": "text", "text": text}]}
 
 
-def call_tool(name: str, arguments: dict[str, Any]) -> dict[str, Any]:
-    if name == "add":
-        return _text_result(str(arguments["a"] + arguments["b"]))
-    if name == "greet":
-        greeting = arguments.get("greeting", "Hello")
-        return _text_result(f"{greeting}, {arguments['name']}!")
-    raise ValueError(f"unknown tool: {name}")
+def call_tool(tool_name: str, tool_arguments: dict[str, Any]) -> dict[str, Any]:
+    if tool_name == "add":
+        return build_text_result(str(tool_arguments["a"] + tool_arguments["b"]))
+    if tool_name == "greet":
+        greeting_word = tool_arguments.get("greeting", "Hello")
+        return build_text_result(f"{greeting_word}, {tool_arguments['name']}!")
+    raise ValueError(f"unknown tool: {tool_name}")
 
 
-def handle(
-    msg: dict[str, Any],
-    tools: list[dict[str, Any]],
-    caller,
-    info: dict[str, Any],
+def handle_message(
+    incoming_message: dict[str, Any],
+    tool_definitions: list[dict[str, Any]],
+    tool_call_function: Callable[[str, dict[str, Any]], dict[str, Any]],
+    server_information: dict[str, Any],
 ) -> dict[str, Any] | None:
-    method = msg.get("method")
-    if "id" not in msg:  # notification
+    method_name = incoming_message.get("method")
+    if "id" not in incoming_message:  # notification
         return None
-    request_id = msg["id"]
-    if method == "initialize":
-        params = msg.get("params") or {}
+    request_identifier = incoming_message["id"]
+    if method_name == "initialize":
+        request_parameters = incoming_message.get("params") or {}
         result = {
-            "protocolVersion": params.get("protocolVersion", "2025-06-18"),
+            "protocolVersion": request_parameters.get("protocolVersion", "2025-06-18"),
             "capabilities": {"tools": {}},
-            "serverInfo": info,
+            "serverInfo": server_information,
         }
-    elif method == "ping":
+    elif method_name == "ping":
         result = {}
-    elif method == "tools/list":
-        result = {"tools": tools}
-    elif method == "tools/call":
-        params = msg.get("params") or {}
+    elif method_name == "tools/list":
+        result = {"tools": tool_definitions}
+    elif method_name == "tools/call":
+        request_parameters = incoming_message.get("params") or {}
         try:
-            result = caller(params.get("name", ""), params.get("arguments") or {})
-        except Exception as exc:  # noqa: BLE001 - demo server: report as tool error
-            result = {"content": [{"type": "text", "text": str(exc)}], "isError": True}
+            result = tool_call_function(
+                request_parameters.get("name", ""),
+                request_parameters.get("arguments") or {},
+            )
+        except Exception as tool_error:  # demo server: report as a tool error
+            result = {
+                "content": [{"type": "text", "text": str(tool_error)}],
+                "isError": True,
+            }
     else:
         return {
             "jsonrpc": "2.0",
-            "id": request_id,
-            "error": {"code": -32601, "message": f"method not found: {method}"},
+            "id": request_identifier,
+            "error": {"code": -32601, "message": f"method not found: {method_name}"},
         }
-    return {"jsonrpc": "2.0", "id": request_id, "result": result}
+    return {"jsonrpc": "2.0", "id": request_identifier, "result": result}
 
 
 def main(
-    tools: list[dict[str, Any]] = TOOLS,
-    caller=call_tool,
-    info: dict[str, Any] = SERVER_INFO,
+    tool_definitions: list[dict[str, Any]] = TOOL_DEFINITIONS,
+    tool_call_function: Callable[[str, dict[str, Any]], dict[str, Any]] = call_tool,
+    server_information: dict[str, Any] = SERVER_INFORMATION,
 ) -> None:
-    for line in sys.stdin:
-        line = line.strip()
-        if not line:
+    for input_line in sys.stdin:
+        stripped_line = input_line.strip()
+        if not stripped_line:
             continue
         try:
-            msg = json.loads(line)
+            incoming_message = json.loads(stripped_line)
         except json.JSONDecodeError:
             continue
-        response = handle(msg, tools, caller, info)
-        if response is not None:
-            sys.stdout.write(json.dumps(response) + "\n")
+        response_message = handle_message(
+            incoming_message, tool_definitions, tool_call_function, server_information
+        )
+        if response_message is not None:
+            sys.stdout.write(json.dumps(response_message) + "\n")
             sys.stdout.flush()
 
 

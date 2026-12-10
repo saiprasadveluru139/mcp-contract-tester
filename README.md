@@ -17,7 +17,7 @@ returns. Nothing told you what broke — your users' agents found out at runtime
    a description changed, an input schema changed, or a response changed
    shape or outcome.
 
-> Status: v0.1, brand new. It speaks JSON-RPC over stdio, which covers the
+> Status: v0.2, brand new. It speaks JSON-RPC over stdio, which covers the
 > majority of MCP servers today. HTTP transports, a mock-server mode, and a
 > pytest plugin are on the roadmap — not in this release.
 
@@ -35,8 +35,9 @@ cd mcp-contract-tester
 pip install .
 ```
 
-Requires Python 3.11+. No runtime dependencies. This installs two equivalent
-commands: `mcp-contract-tester` and the shorter alias `mct`.
+Requires Python 3.11+. No runtime dependencies. This installs one command:
+`mcp-contract-tester`. (v0.1 also installed a shorter `mct` alias; it was
+removed in v0.2 — short abbreviations are not self-explanatory.)
 
 ## Quickstart (2 minutes, uses the bundled demo server)
 
@@ -171,13 +172,31 @@ jobs:
 
 A non-zero exit code fails the job and prints exactly what drifted.
 
-## Limitations in v0.1
+## Limitations in v0.2
 
 - stdio transport only (no HTTP/SSE servers yet).
 - Replay is deterministic by design: it re-sends recorded arguments and
   compares shapes. Tools with side effects will perform those effects again
   on replay — record against a test instance, not production.
 - No redaction of recorded arguments yet; review cassettes before committing.
+
+## Changelog
+
+### v0.2.0
+
+- Readability pass over the whole codebase: every class, field, function,
+  and variable name is now a full descriptive phrase a new reader can
+  understand without a glossary (for example `RecordedExchange`,
+  `find_tool_contract_changes`, `StandardInputOutputServerClient`).
+  The Python library API was renamed accordingly; the cassette file
+  format and the command-line interface are unchanged, except that the
+  `mct` command alias was removed.
+- No behavior changes: the same recorded sessions replay the same way.
+
+### v0.1.0
+
+- First release: record/replay over stdio, schema and response-shape
+  drift detection, demo server and drifted variant.
 
 ## Development
 

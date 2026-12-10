@@ -23,17 +23,17 @@ from typing import Any
 
 import demo_server
 
-TOOLS: list[dict[str, Any]] = copy.deepcopy(demo_server.TOOLS)
+TOOL_DEFINITIONS: list[dict[str, Any]] = copy.deepcopy(demo_server.TOOL_DEFINITIONS)
 
-for tool in TOOLS:
-    if tool["name"] == "add":
-        tool["description"] = "Add two values together (now with extra steps)."
-        tool["inputSchema"]["properties"]["b"] = {
+for tool_definition in TOOL_DEFINITIONS:
+    if tool_definition["name"] == "add":
+        tool_definition["description"] = "Add two values together (now with extra steps)."
+        tool_definition["inputSchema"]["properties"]["b"] = {
             "type": "string",
             "description": "Second addend, as a string.",
         }
 
-TOOLS.append(
+TOOL_DEFINITIONS.append(
     {
         "name": "multiply",
         "description": "Multiply two numbers.",
@@ -49,25 +49,27 @@ TOOLS.append(
 )
 
 
-def call_tool(name: str, arguments: dict[str, Any]) -> dict[str, Any]:
-    if name == "add":
-        return demo_server._text_result(str(float(arguments["a"]) + float(arguments["b"])))
-    if name == "greet":
-        greeting = arguments.get("greeting", "Hello")
+def call_tool(tool_name: str, tool_arguments: dict[str, Any]) -> dict[str, Any]:
+    if tool_name == "add":
+        return demo_server.build_text_result(
+            str(float(tool_arguments["a"]) + float(tool_arguments["b"]))
+        )
+    if tool_name == "greet":
+        greeting_word = tool_arguments.get("greeting", "Hello")
         return {
             "content": [
-                {"type": "text", "text": f"{greeting}, {arguments['name']}!"},
+                {"type": "text", "text": f"{greeting_word}, {tool_arguments['name']}!"},
                 {"type": "text", "text": "(drifted: this second block was not recorded)"},
             ]
         }
-    if name == "multiply":
-        return demo_server._text_result(str(arguments["a"] * arguments["b"]))
-    raise ValueError(f"unknown tool: {name}")
+    if tool_name == "multiply":
+        return demo_server.build_text_result(str(tool_arguments["a"] * tool_arguments["b"]))
+    raise ValueError(f"unknown tool: {tool_name}")
 
 
 if __name__ == "__main__":
     demo_server.main(
-        tools=TOOLS,
-        caller=call_tool,
-        info={"name": "demo-server", "version": "1.1.0-drifted"},
+        tool_definitions=TOOL_DEFINITIONS,
+        tool_call_function=call_tool,
+        server_information={"name": "demo-server", "version": "1.1.0-drifted"},
     )

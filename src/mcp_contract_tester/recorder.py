@@ -21,102 +21,122 @@ from typing import Any
 from .cassette import Cassette, RecordedExchange
 
 
-def run_record(server_cmd: list[str], out_path: str) -> int:
+def run_record_command(server_command: list[str], output_cassette_path: str) -> int:
     try:
-        proc = subprocess.Popen(
-            server_cmd,
+        server_process = subprocess.Popen(
+            server_command,
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             text=True,
             bufsize=1,
         )
-    except OSError as exc:
-        print(f"error: cannot start server {server_cmd!r}: {exc}", file=sys.stderr)
+    except OSError as start_error:
+        print(
+            f"error: cannot start server {server_command!r}: {start_error}",
+            file=sys.stderr,
+        )
         return 2
 
-    pending: dict[Any, dict[str, Any]] = {}
-    exchanges: list[RecordedExchange] = []
-    lock = threading.Lock()
+    pending_requests_by_identifier: dict[Any, dict[str, Any]] = {}
+    recorded_exchanges: list[RecordedExchange] = []
+    exchange_lock = threading.Lock()
 
-    def pump_client_to_server() -> None:
-        assert proc.stdin is not None
+    def forward_client_messages_to_server() -> None:
+        assert server_process.stdin is not None
         try:
-            for line in sys.stdin:
-                stripped = line.strip()
-                if stripped:
+            for input_line in sys.stdin:
+                stripped_line = input_line.strip()
+                if stripped_line:
                     try:
-                        msg = json.loads(stripped)
+                        client_message = json.loads(stripped_line)
                     except json.JSONDecodeError:
-                        msg = None
-                    if isinstance(msg, dict) and "method" in msg:
-                        with lock:
-                            if "id" in msg:
-                                pending[msg["id"]] = msg
-                            else:  # notification: no response will follow
-                                exchanges.append(
-                                    RecordedExchange(method=msg["method"], request_message=msg, response_message=None)
+                        client_message = None
+                    if isinstance(client_message, dict) and "method" in client_message:
+                        with exchange_lock:
+                            if "id" in client_message:
+                                pending_requests_by_identifier[client_message["id"]] = (
+                                    client_message
                                 )
-                proc.stdin.write(line if line.endswith("\n") else line + "\n")
-                proc.stdin.flush()
+                            else:  # notification: no response will follow
+                                recorded_exchanges.append(
+                                    RecordedExchange(
+                                        method=client_message["method"],
+                                        request_message=client_message,
+                                        response_message=None,
+                                    )
+                                )
+                server_process.stdin.write(
+                    input_line if input_line.endswith("\n") else input_line + "\n"
+                )
+                server_process.stdin.flush()
         except (BrokenPipeError, OSError):
             pass
         finally:
             try:
-                proc.stdin.close()
+                server_process.stdin.close()
             except OSError:
                 pass
 
-    pump = threading.Thread(target=pump_client_to_server, daemon=True)
-    pump.start()
+    forwarding_thread = threading.Thread(
+        target=forward_client_messages_to_server, daemon=True
+    )
+    forwarding_thread.start()
 
-    assert proc.stdout is not None
-    for line in proc.stdout:
-        sys.stdout.write(line)
+    assert server_process.stdout is not None
+    for server_output_line in server_process.stdout:
+        sys.stdout.write(server_output_line)
         sys.stdout.flush()
-        stripped = line.strip()
-        if not stripped:
+        stripped_line = server_output_line.strip()
+        if not stripped_line:
             continue
         try:
-            msg = json.loads(stripped)
+            server_message = json.loads(stripped_line)
         except json.JSONDecodeError:
             continue
-        if isinstance(msg, dict) and "id" in msg and ("result" in msg or "error" in msg):
-            with lock:
-                request = pending.pop(msg["id"], None)
-                if request is not None:
-                    exchanges.append(
+        if (
+            isinstance(server_message, dict)
+            and "id" in server_message
+            and ("result" in server_message or "error" in server_message)
+        ):
+            with exchange_lock:
+                original_request = pending_requests_by_identifier.pop(
+                    server_message["id"], None
+                )
+                if original_request is not None:
+                    recorded_exchanges.append(
                         RecordedExchange(
-                            method=str(request.get("method", "")),
-                            request_message=request,
-                            response_message=msg,
+                            method=str(original_request.get("method", "")),
+                            request_message=original_request,
+                            response_message=server_message,
                         )
                     )
 
-    pump.join(timeout=5)
+    forwarding_thread.join(timeout=5)
     try:
-        proc.wait(timeout=5)
+        server_process.wait(timeout=5)
     except subprocess.TimeoutExpired:
-        proc.kill()
+        server_process.kill()
 
     cassette = Cassette(
-        server_command=server_cmd,
+        server_command=server_command,
         recorded_at=datetime.now(timezone.utc).isoformat(timespec="seconds"),
-        exchanges=exchanges,
+        exchanges=recorded_exchanges,
     )
-    for exchange in exchanges:
-        result = exchange.response_result
-        if not isinstance(result, dict):
+    for recorded_exchange in recorded_exchanges:
+        exchange_result = recorded_exchange.response_result
+        if not isinstance(exchange_result, dict):
             continue
-        if exchange.method == "initialize":
-            cassette.server_information = result.get("serverInfo") or {}
-            cassette.protocol_version = result.get("protocolVersion")
-            cassette.server_capabilities = result.get("capabilities") or {}
-        elif exchange.method == "tools/list":
-            cassette.tools = result.get("tools") or []
+        if recorded_exchange.method == "initialize":
+            cassette.server_information = exchange_result.get("serverInfo") or {}
+            cassette.protocol_version = exchange_result.get("protocolVersion")
+            cassette.server_capabilities = exchange_result.get("capabilities") or {}
+        elif recorded_exchange.method == "tools/list":
+            cassette.tools = exchange_result.get("tools") or []
 
-    cassette.save_to_file(out_path)
+    cassette.save_to_file(output_cassette_path)
     print(
-        f"recorded {len(exchanges)} exchange(s), {len(cassette.tools)} tool(s) -> {out_path}",
+        f"recorded {len(recorded_exchanges)} exchange(s), "
+        f"{len(cassette.tools)} tool(s) -> {output_cassette_path}",
         file=sys.stderr,
     )
     return 0

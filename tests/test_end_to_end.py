@@ -5,73 +5,73 @@ import subprocess
 import sys
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent.parent
-EXAMPLES = ROOT / "examples"
-SRC = ROOT / "src"
+REPOSITORY_ROOT = Path(__file__).resolve().parent.parent
+EXAMPLES_DIRECTORY = REPOSITORY_ROOT / "examples"
+SOURCE_DIRECTORY = REPOSITORY_ROOT / "src"
 
 
-def _env() -> dict:
-    env = dict(os.environ)
-    env["PYTHONPATH"] = str(SRC) + os.pathsep + env.get("PYTHONPATH", "")
-    return env
+def build_subprocess_environment() -> dict:
+    environment = dict(os.environ)
+    environment["PYTHONPATH"] = str(SOURCE_DIRECTORY) + os.pathsep + environment.get("PYTHONPATH", "")
+    return environment
 
 
-def _run_cli(args: list[str], stdin_text: str | None = None) -> subprocess.CompletedProcess:
+def run_cli_command(argument_list: list[str], standard_input_text: str | None = None) -> subprocess.CompletedProcess:
     return subprocess.run(
-        [sys.executable, "-m", "mcp_contract_tester", *args],
-        input=stdin_text,
+        [sys.executable, "-m", "mcp_contract_tester", *argument_list],
+        input=standard_input_text,
         capture_output=True,
         text=True,
-        cwd=ROOT,
-        env=_env(),
+        cwd=REPOSITORY_ROOT,
+        env=build_subprocess_environment(),
         timeout=60,
     )
 
 
 def test_record_then_replay_round_trip(tmp_path):
     cassette_path = tmp_path / "demo.cassette.json"
-    session = (EXAMPLES / "session.jsonl").read_text()
+    session_script = (EXAMPLES_DIRECTORY / "session.jsonl").read_text()
 
-    record = _run_cli(
+    record_result = run_cli_command(
         [
             "record",
             "--out",
             str(cassette_path),
             "--",
             sys.executable,
-            str(EXAMPLES / "demo_server.py"),
+            str(EXAMPLES_DIRECTORY / "demo_server.py"),
         ],
-        stdin_text=session,
+        standard_input_text=session_script,
     )
-    assert record.returncode == 0, record.stderr
+    assert record_result.returncode == 0, record_result.stderr
     assert cassette_path.exists()
 
     from mcp_contract_tester.cassette import Cassette
 
     cassette = Cassette.load_from_file(cassette_path)
-    assert {t["name"] for t in cassette.tools} == {"add", "greet"}
+    assert {tool["name"] for tool in cassette.tools} == {"add", "greet"}
     assert cassette.server_information.get("name") == "demo-server"
     assert len(cassette.recorded_tool_calls()) == 2
 
-    replay_ok = _run_cli(["replay", str(cassette_path)])
-    assert replay_ok.returncode == 0, replay_ok.stdout + replay_ok.stderr
-    assert "no drift" in replay_ok.stdout
+    clean_replay_result = run_cli_command(["replay", str(cassette_path)])
+    assert clean_replay_result.returncode == 0, clean_replay_result.stdout + clean_replay_result.stderr
+    assert "no drift" in clean_replay_result.stdout
 
-    replay_drift = _run_cli(
+    drifted_replay_result = run_cli_command(
         [
             "replay",
             str(cassette_path),
             "--",
             sys.executable,
-            str(EXAMPLES / "demo_server_drifted.py"),
+            str(EXAMPLES_DIRECTORY / "demo_server_drifted.py"),
         ]
     )
-    assert replay_drift.returncode == 1, replay_drift.stdout + replay_drift.stderr
-    assert "DRIFT DETECTED" in replay_drift.stdout
-    assert "multiply" in replay_drift.stdout
-    assert "response.shape" in replay_drift.stdout
+    assert drifted_replay_result.returncode == 1, drifted_replay_result.stdout + drifted_replay_result.stderr
+    assert "DRIFT DETECTED" in drifted_replay_result.stdout
+    assert "multiply" in drifted_replay_result.stdout
+    assert "response.shape" in drifted_replay_result.stdout
 
 
 def test_replay_missing_cassette_is_error(tmp_path):
-    result = _run_cli(["replay", str(tmp_path / "nope.json")])
-    assert result.returncode == 2
+    missing_cassette_result = run_cli_command(["replay", str(tmp_path / "nope.json")])
+    assert missing_cassette_result.returncode == 2
