@@ -1,0 +1,40 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "mcp-contract-tester"
+version = "0.1.0"
+description = "Record MCP server sessions once, replay them in CI, and fail when tool schemas, responses, or descriptions drift."
+readme = "README.md"
+requires-python = ">=3.11"
+license = { text = "MIT" }
+authors = [{ name = "Sai Prasad Veluru" }]
+keywords = ["mcp", "model-context-protocol", "testing", "ci", "contract-testing", "regression-testing"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Developers",
+    "License :: OSI Approved :: MIT License",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Topic :: Software Development :: Testing",
+]
+dependencies = []
+
+[project.scripts]
+mcp-contract-tester = "mcp_contract_tester.cli:main"
+mct = "mcp_contract_tester.cli:main"
+
+[project.optional-dependencies]
+dev = ["pytest>=8"]
+
+[project.urls]
+Homepage = "https://github.com/saiprasadveluru139/mcp-contract-tester"
+Repository = "https://github.com/saiprasadveluru139/mcp-contract-tester"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
