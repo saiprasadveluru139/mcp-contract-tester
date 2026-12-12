@@ -5,6 +5,21 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.0.0] - 2026-12-12
+
+### Changed
+
+- Stability declaration, no behaviour change from 0.6.0. The stable
+  1.x surface is: cassette format version 1, the `record` / `replay` /
+  `mock` / `redact` commands and the `replay` exit codes (0 no drift,
+  1 drift detected, 2 replay could not run), argument redaction with
+  its built-in sensitive-name list and `--redact` additions, replay
+  over stdio and HTTP (streamable HTTP with legacy HTTP +
+  server-sent-events fallback), the mock server over stdio and HTTP,
+  and the pytest plugin (`mcp_cassette_replay` fixture and the
+  `replay_cassette()` helper). Development Status moved from Alpha to
+  Beta.
+
 ## [0.6.0] - 2026-12-10
 
 ### Added

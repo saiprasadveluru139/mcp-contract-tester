@@ -74,6 +74,10 @@ Exit codes for `replay`: **0** means no drift, **1** means drift was detected, *
 - Replay re-sends the recorded calls, so tools with side effects perform those effects again. Record against a test instance, not production.
 - The mock answers only what was recorded, and argument matching is exact: the same tool called with different arguments has no recorded response. The mock's HTTP mode serves streamable HTTP only.
 
+## Stability
+
+Version 1.0.0 declares the stable 1.x surface: cassette format version 1, the `record` / `replay` / `mock` / `redact` commands and the `replay` exit codes, argument redaction, replay and mock over stdio and HTTP, and the pytest plugin. That surface will not change incompatibly within the 1.x series.
+
 ## Contributing
 
 Contributions are welcome — see [CONTRIBUTING.md](CONTRIBUTING.md). Changes are recorded in [CHANGELOG.md](CHANGELOG.md).
